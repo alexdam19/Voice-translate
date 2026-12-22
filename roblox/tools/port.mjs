@@ -41,7 +41,7 @@ const rel = (f) => path.relative(SRC, f).split(path.sep).join('/');
 function patched(file, text) {
   for (const [find, put] of PATCHES[rel(file)] ?? []) {
     const n = text.split(find).length - 1;
-    if (n !== 1) problems.push(`${rel(file)}: a patch matches ${n} times (it has to be once): ${find.slice(0, 70)}`);
+    if (n !== 1) problems.push(`${rel(file)}: a patch matches ${n} times (it has to be once): ${String(find).slice(0, 70)}`);
     text = text.replace(find, () => put);
   }
   return text;
@@ -662,7 +662,7 @@ function convert(sf) {
 
   let body = plain(sf);
   if (src.startsWith('/**') && !body.startsWith('/**')) body = src.slice(0, sf.statements[0].getStart(sf)) + body;
-  body = body.replace(/^declare function (toBase64|fromBase64|devFlag|storeSave|readSave|dropSave)\(.*\n/gm, '');
+  body = body.replace(/^declare function (toBase64|fromBase64|devFlag|storeSave|readSave|dropSave|nativeNoise)\(.*\n/gm, '').replace(/\bnativeNoise\(/g, 'math.noise(');
   const up = isTest ? '../compat' : `${'../'.repeat(rel(sf.fileName).split('/').length)}compat`;
   const head = [];
   const rx = uses.delete('Rx:');

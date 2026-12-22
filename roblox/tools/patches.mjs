@@ -16,7 +16,78 @@ export const PATCHES = {
     ['for (const c of this.chunks) {\n      if (!c) continue;', 'for (const [, c] of this.chunks) {'],
     ['for (let k = 0; k < this.chunks.length; k++) {\n      const c = this.chunks[k];\n      if (!c || c.touched) continue;', 'for (const [k, c] of this.chunks) {\n      if (c.touched) continue;'],
     ['this.chunks[k] = undefined;', 'this.chunks.delete(k);'],
+    // A 100 m hull covers thousands of tiles, checked every step for the few that can stop it. Remember which chunks have any.
+    ['  touched: boolean;\n', '  touched: boolean;\n  hard?: boolean;\n'],
+    ['if (v.obs !== undefined) c.obs[i] = v.obs;', 'if (v.obs !== undefined) {\n      c.obs[i] = v.obs;\n      c.hard = undefined;\n    }'],
+    ['  /** Clearance at a tile, 3 x tiles', `  /** Could anything in this rectangle stop a hull that crushes everything else? */
+  anyHard(x0: number, y0: number, x1: number, y1: number): boolean {
+    if (!this.inside(x0, y0) || !this.inside(x1, y1)) return true;
+    for (let cy = y0 >> CH_SHIFT; cy <= y1 >> CH_SHIFT; cy++) {
+      for (let cx = x0 >> CH_SHIFT; cx <= x1 >> CH_SHIFT; cx++) {
+        const c = this.chunk(cx, cy);
+        if (c.hard === undefined) {
+          c.hard = false;
+          for (let i = 0; i < c.obs.length; i++) {
+            if (hardObs(c.obs[i])) {
+              c.hard = true;
+              break;
+            }
+          }
+        }
+        if (c.hard) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Clearance at a tile, 3 x tiles`],
     ['for (const c of this.chunks) if (c) yield c;', 'for (const [, c] of this.chunks) yield c;'],
+  ],
+  'shared/motion.ts': [
+    ["import { CLEAR_REACH, crushable, type GameMap,", "import { CLEAR_REACH, crushable, isCrushMode, type GameMap,"],
+    ['y1 = Math.floor(y + r);\n  for (let ty = y0;', 'y1 = Math.floor(y + r);\n  if (isCrushMode(mode) && !map.anyHard(x0, y0, x1, y1)) return false;\n  for (let ty = y0;'],
+    ['y1 = Math.floor(y + r);\n    for (let ty = y0;', 'y1 = Math.floor(y + r);\n    if (isCrushMode(mode) && !map.anyHard(x0, y0, x1, y1)) break;\n    for (let ty = y0;'],
+  ],
+  // Luau's built-in Perlin noise: the same spread, about ten times faster than ours in script. The Crater's hills land
+  // elsewhere than in the browser's; its zones, roads and places don't move.
+  'shared/noise.ts': [
+    ['/** Seeded 2D Perlin noise.', 'declare function nativeNoise(x: number, y: number, z: number): number;\n\n/** Seeded 2D Perlin noise.'],
+    ['private p = new Uint8Array(512);', 'private ox = 0;\n  private oy = 0;\n  private oz = 0;'],
+    [/const perm = new Uint8Array\(256\);[\s\S]*?this\.p\[i\] = perm\[i & 255\];/, 'this.ox = Math.floor(rnd() * 256);\n    this.oy = Math.floor(rnd() * 256);\n    this.oz = Math.floor(rnd() * 256);'],
+    [/const fx = Math\.floor\(x\), fy = Math\.floor\(y\);[\s\S]*?return lerp\(x1, x2, v\);/, 'return nativeNoise(x + this.ox, y + this.oy, this.oz);'],
+  ],
+  // With that noise a river wanders through Iron Hollow's wall: they stop at a fort.
+  'shared/mapgen.ts': [
+    ['if (rivers.length && z !== ZONE.EDGE) {', "if (rivers.length && z !== ZONE.EDGE && !regions.some((r) => r.kind === 'settlement' && Math.hypot(x - r.x, y - r.y) < r.r)) {"],
+  ],
+  // The rim band it flattens is far wider than she moves in a step: seven looks a second miss nothing.
+  'game/systems/movement.ts': [
+    ['    crushUnder(g, t, full);', '    if (full || (t.crushAt ?? 0) <= g.time) {\n      t.crushAt = g.time + 0.14;\n      crushUnder(g, t, full);\n    }'],
+  ],
+  'game/tank.ts': [
+    ['  crushT = 0;', '  crushT = 0;\n  /** When it next looks for things to flatten. */\n  crushAt?: number;'],
+  ],
+  // Everyone in the place is crew, each on a gun of their own. The gun being stepped or hitting something is `gunner`.
+  'game/systems/gunner.ts': [
+    ['  magOf(g, m);\n  g.hooks.sound(\'vhs\');', '  g.gunners.set(m.id, g.gunner);\n  magOf(g, m);\n  g.hooks.sound(\'vhs\');'],
+    ['  const gn = g.gunner;\n  g.gunner = null;', '  const gn = g.gunner;\n  g.gunner = null;\n  g.gunners.delete(gn.id);'],
+    ['  gn.id = next.id;', '  if (g.gunners.has(next.id)) return;\n  g.gunners.delete(gn.id);\n  g.gunners.set(next.id, gn);\n  gn.id = next.id;'],
+    ['  const gn = g.gunner;\n  if (!gn) return;\n  gn.t += dt;', '  const now = g.gunner;\n  for (const gn of [...g.gunners.values()]) tickGunner(g, gn, dt);\n  g.gunner = now && g.gunners.get(now.id) === now ? now : null;\n}\n\nfunction tickGunner(g: Game, gn: Gunner, dt: number): void {\n  gn.t += dt;'],
+    ['(m.wreck ?? 0) >= 1) leaveGun(g);', "(m.wreck ?? 0) >= 1) {\n    g.gunner = gn;\n    leaveGun(g);\n  }"],
+  ],
+  'game/systems/weapons.ts': [
+    ['if (t === g.player && g.gunner?.id === m.id) {', 'const gnr = t === g.player ? g.gunners.get(m.id) : undefined;\n    if (gnr) {\n      g.gunner = gnr;'],
+  ],
+  'game/systems/damage.ts': [
+    ['  if (g.gunner && o.srcTank === g.player.id && o.wkey === g.gunner.wkey) gunnerHit(g, e, e.hp <= 0);', `  if (o.srcTank === g.player.id) {
+    const was = g.gunner;
+    for (const gn of g.gunners.values()) {
+      if (o.wkey !== gn.wkey) continue;
+      g.gunner = gn;
+      gunnerHit(g, e, e.hp <= 0);
+    }
+    g.gunner = was;
+  }`],
   ],
   // `undefined` can't sit in the middle of a Luau array: an empty slot is `false`.
   'shared/inventory.ts': [
@@ -45,6 +116,7 @@ export const PATCHES = {
   ],
   // Functions held in fields, not methods: Luau calls the two differently.
   'game/game.ts': [
+    ['  gunner: Gunner | null = null;', "  gunner: Gunner | null = null;\n  /** Everyone on a gun (Roblox: there's a whole crew), by module id. */\n  gunners = new Map<number, Gunner>();"],
     ['  toast(text: string, color?: string): void;', '  toast: (text: string, color?: string) => void;'],
     ['  sound(name: string, x?: number, y?: number, vol?: number): void;', '  sound: (name: string, x?: number, y?: number, vol?: number) => void;'],
     ['  chest(kind: ChestKind, rewards: Reward[], choice: boolean): void;', '  chest: (kind: ChestKind, rewards: Reward[], choice: boolean) => void;'],
