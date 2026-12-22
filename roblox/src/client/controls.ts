@@ -188,7 +188,13 @@ function enter(m: Mode): void {
 		if (h) h.WalkSpeed = 24;
 	}
 	// At the wheel you look out through your own eyes.
+	const wasFirst = me.CameraMode === Enum.CameraMode.LockFirstPerson;
 	me.CameraMode = m === 'helm' ? Enum.CameraMode.LockFirstPerson : Enum.CameraMode.Classic;
+	// Roblox leaves the camera inside your head after that: push it back out.
+	if (wasFirst && m !== 'helm') {
+		me.CameraMinZoomDistance = 12;
+		task.delay(0.2, () => (me.CameraMinZoomDistance = 0.5));
+	}
 	setKeys(m === 'helm' ? 'W/S lever  A/D steer  M map  SPACE stand up' : m === 'gun' ? 'CLICK fire  R reload  Q/E change gun  WHEEL zoom  SPACE leave' : 'E use  CLICK rivet gun  M map  B shipyard  P crew  1-4 cards');
 }
 

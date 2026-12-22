@@ -31,7 +31,7 @@ function add(p: BasePart, life: number, step: (f: Fx, k: number, dt: number) => 
 	return f;
 }
 const part = (sx: number, sy: number, sz: number, c: string | Color3, o: { ball?: boolean; rod?: boolean; mat?: Enum.Material; see?: number } = {}): BasePart =>
-	put(holder, 0, -900, 0, sx, sy, sz, c, { ghost: true, mat: o.mat ?? M.Neon, see: o.see, shape: o.ball ? Enum.PartType.Ball : o.rod ? Enum.PartType.Cylinder : undefined });
+	put(holder, 0, -200, 30000, sx, sy, sz, c, { ghost: true, mat: o.mat ?? M.Neon, see: o.see, shape: o.ball ? Enum.PartType.Ball : o.rod ? Enum.PartType.Cylinder : undefined });
 
 /** Studs for a world spot, at a height. */
 const at = (x: number, y: number, h: number): Vector3 => worldCF(x, y).Position.add(new Vector3(0, h, 0));

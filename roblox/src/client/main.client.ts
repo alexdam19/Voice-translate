@@ -38,6 +38,7 @@ function sound(name: string): void {
 
 /* ---------------- what the server says ---------------- */
 snapE.OnClientEvent.Connect((b) => pose.push(readSnap(b as buffer)));
+let caughtUp = false;
 groundE.OnClientEvent.Connect((b) => world.receive(b as buffer));
 fxE.OnClientEvent.Connect((l) => fx.receive(l as unknown[]));
 stateE.OnClientEvent.Connect((s) => {
@@ -107,4 +108,13 @@ RunService.BindToRenderStep('Ironcrawl', Enum.RenderPriority.Camera.Value + 1, (
 		mood = 0;
 	}
 });
-act('ready');
+// Asked again until the server answers: it may still be building the world.
+saysE.OnClientEvent.Connect((what: unknown) => {
+	if (what === 'welcome') caughtUp = true;
+});
+task.spawn(() => {
+	while (!caughtUp) {
+		act('ready');
+		task.wait(2);
+	}
+});

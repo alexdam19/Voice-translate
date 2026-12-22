@@ -13,8 +13,9 @@ const M = Enum.Material;
 const CH = 32;
 /** Drop ground this many chunks out: always further than where the server forgets it sent it (REACH + 3.5). */
 const KEEP = 14.5;
-/** Most parts out there at once: past this, distant chunks go without their clutter. */
-const MOST = 3400;
+/** Most parts out there at once: past this, distant chunks go without their clutter. Eases off on a slow machine. */
+let most = 2400;
+const LEAST = 900, TOP = 3400;
 
 export const outside = new Instance('Folder');
 outside.Name = 'Wasteland';
@@ -169,9 +170,10 @@ function clear(p: Piece): void {
 function build(p: Piece, full: boolean): void {
 	clear(p);
 	p.full = full;
+	fresh = true;
 	ground(p);
 	lots(p);
-	clutter(p, count > MOST ? 3 : full ? 26 : 7);
+	clutter(p, count > most ? (full ? 8 : 0) : full ? 26 : 7);
 }
 
 const queue: Ground[] = [];
@@ -231,6 +233,22 @@ export function mood(z: number, storm: boolean, dt: number): void {
 
 const parts: BasePart[] = [], frames: CFrame[] = [];
 let sweep = 0;
+let pace = 1 / 60, paceT = 0, thin = 0;
+/** Where she was when everything was last moved, and whether anything's been built or cleared since. */
+let atX = 0, atY = 0, atR = 0, fresh = true;
+
+/** Fewer rocks and trees when frames come slowly, more again when there's time to spare. */
+function ease(dt: number): void {
+	pace += (math.min(dt, 0.2) - pace) * math.min(1, dt * 1.5);
+	paceT += dt;
+	if (paceT < 2.5) return;
+	paceT = 0;
+	const was = most;
+	if (pace > 1 / 38) most = math.max(LEAST, math.floor(math.min(most, count) * 0.75));
+	else if (pace < 1 / 55) most = math.min(TOP, most + 120);
+	// Strip the distant chunks that are already out there, a few at a time.
+	if (most < was) thin = 40;
+}
 
 export function tick(dt: number): void {
 	if (!ship.ok) return;
@@ -243,6 +261,7 @@ export function tick(dt: number): void {
 		pieces.set(k, p);
 		build(p, far(p) < 5);
 	}
+	ease(dt);
 	sweep += dt;
 	if (sweep > 0.3) {
 		sweep = 0;
@@ -252,12 +271,22 @@ export function tick(dt: number): void {
 			if (d > KEEP) {
 				clear(p);
 				pieces.delete(k);
+			} else if (thin > 0 && count > most && built < 8 && !p.full && p.g.blocks.size() > 0 && p.parts.size() > 4) {
+				build(p, false);
+				built++;
+				thin--;
 			} else if (built < 4 && p.full !== d < (p.full ? 6 : 5)) {
 				build(p, !p.full);
 				built++;
 			}
 		}
 	}
+	// Parked: nothing out there has to move.
+	if (!fresh && math.abs(ship.x - atX) < 0.002 && math.abs(ship.y - atY) < 0.002 && math.abs(ship.rot - atR) < 0.00002) return;
+	fresh = false;
+	atX = ship.x;
+	atY = ship.y;
+	atR = ship.rot;
 	parts.clear();
 	frames.clear();
 	for (const [, p] of pieces) {

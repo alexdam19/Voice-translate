@@ -12,7 +12,7 @@ import * as acts from './acts';
 import { allGround, forgetGround, moreGround, redoGround } from './ground';
 import { buildHull } from './hull';
 import { mates } from './mates';
-import { actE, askF, baseE, groundE, stateE } from './net';
+import { actE, askF, baseE, groundE, saysE, stateE } from './net';
 import { syncRooms } from './rooms';
 import { autopilot } from './plot';
 import * as run from './run';
@@ -140,6 +140,7 @@ function catchUp(p: Player): void {
 	stateE.FireClient(p, state());
 	for (const b of allGround()) groundE.FireClient(p, b);
 	sendOffer(p);
+	saysE.FireClient(p, 'welcome');
 }
 
 /* ---------------- what's on the dials ---------------- */

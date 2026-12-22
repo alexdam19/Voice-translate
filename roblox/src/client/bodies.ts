@@ -41,7 +41,7 @@ class Kit {
 	constructor(private readonly u: number, private readonly f: Instance, readonly base: Color3) {}
 	add(x: number, y: number, z: number, sx: number, sy: number, sz: number, color: string | Color3, o: { mat?: Enum.Material; move?: Move; pivot?: Vector3; turn?: CFrame; ball?: boolean; rod?: boolean; k?: number; see?: number } = {}): void {
 		const u = this.u;
-		const p = put(this.f, 0, -500, 0, sx * u, sy * u, sz * u, color, { ghost: true, mat: o.mat, see: o.see, shape: o.ball ? Enum.PartType.Ball : o.rod ? Enum.PartType.Cylinder : undefined });
+		const p = put(this.f, 0, -200, 30000, sx * u, sy * u, sz * u, color, { ghost: true, mat: o.mat, see: o.see, shape: o.ball ? Enum.PartType.Ball : o.rod ? Enum.PartType.Cylinder : undefined });
 		p.CastShadow = sx * sy * sz * u * u * u > 60;
 		const at = new CFrame(x * u, y * u, z * u);
 		const v = o.pivot ?? new Vector3(x, y + sy / 2, z);
@@ -309,7 +309,8 @@ function take(kind: string, r: number, lite: boolean): Rig {
 	const key = `${kind}|${math.floor(r * 4)}|${lite}`;
 	return pool.get(key)?.pop() ?? build(key, kind, r, lite);
 }
-const AWAY = new CFrame(0, -900, 0);
+/** Out of sight, but never below Workspace.FallenPartsDestroyHeight (-300), where Roblox may delete parts. */
+const AWAY = new CFrame(0, -200, 30000);
 
 function drop(rig: Rig, parts: BasePart[], frames: CFrame[]): void {
 	for (const b of rig.bits) {

@@ -48,7 +48,7 @@ function person(name: string, coat: string, seed: number): Bit[] {
 	const skin = ['#e0b090', '#b07850', '#8a5a3a', '#f0c8a8', '#6a4430'][seed % 5], hair = ['#2a1a10', '#5a3a20', '#b08040', '#1a1a1a', '#8a3a20'][(seed * 3) % 5];
 	const bits: Bit[] = [];
 	const add = (x: number, y: number, z: number, sx: number, sy: number, sz: number, c: string, swing = 0, mat: Enum.Material = M.Fabric): BasePart => {
-		const p = put(f, 0, -800, 0, sx, sy, sz, c, { ghost: true, mat });
+		const p = put(f, 0, -200, 30000, sx, sy, sz, c, { ghost: true, mat });
 		bits.push({ p, at: new CFrame(x, y, z), swing, pivot: new Vector3(x, y + sy / 2, z) });
 		return p;
 	};
@@ -84,7 +84,7 @@ function robot(): Bit[] {
 	f.Parent = holder;
 	const bits: Bit[] = [];
 	const add = (x: number, y: number, z: number, sx: number, sy: number, sz: number, c: string, swing = 0, mat: Enum.Material = M.Metal): void => {
-		const p = put(f, 0, -800, 0, sx, sy, sz, c, { ghost: true, mat });
+		const p = put(f, 0, -200, 30000, sx, sy, sz, c, { ghost: true, mat });
 		bits.push({ p, at: new CFrame(x, y, z), swing, pivot: new Vector3(x, y + sy / 2, z) });
 	};
 	add(0, 2.6, 0, 1.6, 1.8, 2, '#ffab00');
@@ -103,7 +103,7 @@ function pal(c: Companion): Bit[] {
 	f.Parent = holder;
 	const bits: Bit[] = [], u = c.size;
 	const add = (x: number, y: number, z: number, sx: number, sy: number, sz: number, col: string | Color3, swing = 0, mat: Enum.Material = M.SmoothPlastic): void => {
-		const p = put(f, 0, -800, 0, sx * u, sy * u, sz * u, col, { ghost: true, mat });
+		const p = put(f, 0, -200, 30000, sx * u, sy * u, sz * u, col, { ghost: true, mat });
 		bits.push({ p, at: new CFrame(x * u, y * u, z * u), swing, pivot: new Vector3(x, y + sy / 2, z).mul(u) });
 	};
 	const dark = shade(hex(c.color), -0.3);
