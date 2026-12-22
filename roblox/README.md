@@ -11,6 +11,9 @@ share one Titan.
 3. Saving: publish the place, then turn on **Game Settings > Security > Enable Studio Access to API Services** if you
    want saves to work inside Studio too. Without it the game runs, but starts afresh each time.
 
+On a Mac, `bash roblox/studio-mac.sh` does the building and opening, connects Claude Code to Studio and starts it testing
+the game there.
+
 With Rojo, `rojo serve` syncs the same tree from `default.project.json`.
 
 ## Controls
