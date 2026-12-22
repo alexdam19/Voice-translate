@@ -60,12 +60,21 @@ export const PATCHES = {
   'shared/mapgen.ts': [
     ['if (rivers.length && z !== ZONE.EDGE) {', "if (rivers.length && z !== ZONE.EDGE && !regions.some((r) => r.kind === 'settlement' && Math.hypot(x - r.x, y - r.y) < r.r)) {"],
   ],
+  // The captain's cabin stands on the roof at the bow here: 8 cells wide, round the head of Lift A, with its stairs behind.
+  // The bow battery's cells (rows 1 to 4) reach just under its front; the turret is drawn that much further forward.
+  'game/defs.ts': [
+    ['  return deck === ROOF ? inR(TITAN_SKYLIGHT)', '  if (deck === ROOF && (inR({ c0: 5, c1: 12, r0: 5, r1: 9 }) || inR({ c0: 8, c1: 9, r0: 10, r1: 12 }))) return true;\n  return deck === ROOF ? inR(TITAN_SKYLIGHT)'],
+  ],
   // The rim band it flattens is far wider than she moves in a step: seven looks a second miss nothing.
   'game/systems/movement.ts': [
     ['    crushUnder(g, t, full);', '    if (full || (t.crushAt ?? 0) <= g.time) {\n      t.crushAt = g.time + 0.14;\n      crushUnder(g, t, full);\n    }'],
   ],
   'game/tank.ts': [
     ['  crushT = 0;', '  crushT = 0;\n  /** When it next looks for things to flatten. */\n  crushAt?: number;'],
+  ],
+  // Planned again, the route can have fewer points: measure the one she's on now.
+  'game/systems/nav.ts': [
+    ['  const total = n.cum[last];', '  const total = n.cum[n.cum.length - 1];'],
   ],
   // Everyone in the place is crew, each on a gun of their own. The gun being stepped or hitting something is `gunner`.
   'game/systems/gunner.ts': [

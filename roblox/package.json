@@ -1,11 +1,12 @@
 {
   "name": "ironcrawl-roblox",
   "version": "0.1.0",
-  "description": "IRONCRAWL's simulation (src/game, src/shared) converted to roblox-ts.",
+  "description": "IRONCRAWL for Roblox: the browser game's simulation (src/game, src/shared) converted to roblox-ts, and a 3D game played from inside the Titan.",
   "private": true,
   "scripts": {
     "port": "node tools/port.mjs",
     "build": "node tools/port.mjs && rbxtsc",
+    "place": "npm run build && node tools/place.mjs",
     "test": "node tools/port.mjs --tests && rbxtsc && node tools/test.mjs"
   },
   "devDependencies": {
