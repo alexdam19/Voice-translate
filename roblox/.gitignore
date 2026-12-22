@@ -1,0 +1,9 @@
+node_modules
+include
+out
+*.tsbuildinfo
+*.rbxl
+*.rbxlx
+# Generated from ../src by tools/port.mjs
+src/shared/sim
+src/shared/tests

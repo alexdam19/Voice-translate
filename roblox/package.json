@@ -1,0 +1,18 @@
+{
+  "name": "ironcrawl-roblox",
+  "version": "0.1.0",
+  "description": "IRONCRAWL's simulation (src/game, src/shared) converted to roblox-ts.",
+  "private": true,
+  "scripts": {
+    "port": "node tools/port.mjs",
+    "build": "node tools/port.mjs && rbxtsc",
+    "test": "node tools/port.mjs --tests && rbxtsc && node tools/test.mjs"
+  },
+  "devDependencies": {
+    "@rbxts/compiler-types": "3.0.0-types.0",
+    "@rbxts/services": "^1.5.5",
+    "@rbxts/types": "^1.0.966",
+    "roblox-ts": "3.0.0",
+    "typescript": "5.5.3"
+  }
+}
