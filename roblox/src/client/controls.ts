@@ -104,6 +104,13 @@ export function syncGuns(): void {
 	}
 }
 
+/* ---------------- what the keys open, for thumbs ---------------- */
+if (touch) {
+	button(root, 'MAP', new UDim2(1, -250, 0, 62), U(74, 38), () => screens.open(), C.amber);
+	button(root, 'YARD', new UDim2(1, -169, 0, 62), U(74, 38), () => panels.open('yard'), C.amber);
+	button(root, 'CREW', new UDim2(1, -88, 0, 62), U(74, 38), () => panels.open('crew'), C.amber);
+}
+
 /* ---------------- the helm ---------------- */
 
 const held = { w: false, s: false, a: false, d: false };
@@ -124,7 +131,7 @@ hold('LEFT', new UDim2(0, 30, 1, -300), (v) => (held.a = v));
 hold('RIGHT', new UDim2(0, 114, 1, -300), (v) => (held.d = v));
 hold('AHEAD', new UDim2(1, -110, 1, -300), (v) => (held.w = v));
 hold('BACK', new UDim2(1, -110, 1, -232), (v) => (held.s = v));
-button(pad, 'STAND', new UDim2(1, -110, 0, 70), U(74, 36), () => act('stand'), C.red);
+button(pad, 'STAND', new UDim2(1, -110, 0, 112), U(74, 36), () => act('stand'), C.red);
 
 const SWITCH: [Enum.KeyCode, string, string][] = [[K.R, 'od', 'OVERDRIVE'], [K.H, 'horn', 'HORN'], [K.F, 'smoke', 'SMOKE'], [K.T, 'sand', 'SAND'], [K.C, 'halon', 'HALON'], [K.V, 'drill', 'DRILL'], [K.G, 'gate', 'GATE'], [K.L, 'lights', 'LIGHTS'], [K.X, 'stop', 'STOP']];
 const board = box(root, new UDim2(0.5, -290, 1, -150), U(580, 60), C.bg, 0.35);
@@ -157,7 +164,7 @@ gunPad.Visible = touch;
 const fireB = button(gunPad, 'FIRE', new UDim2(1, -120, 1, -300), U(92, 92), () => {}, C.red, 20);
 button(gunPad, 'RELOAD', new UDim2(1, -220, 1, -260), U(84, 44), () => act('reload'));
 button(gunPad, 'NEXT GUN', new UDim2(1, -220, 1, -310), U(84, 44), () => act('next', 1));
-button(gunPad, 'LEAVE', new UDim2(1, -110, 0, 70), U(74, 36), () => act('stand'), C.red);
+button(gunPad, 'LEAVE', new UDim2(1, -110, 0, 112), U(74, 36), () => act('stand'), C.red);
 
 let yaw = 0, pitch = -0.1, zoom = 70, firing = false, aimT = 0;
 export const aim = { x: 0, y: 0 };

@@ -66,8 +66,9 @@ button(rad, touch ? 'NEXT' : 'NEXT [N]', new UDim2(1, -76, 0, 5), U(68, 20), () 
 /* ---------------- toasts ---------------- */
 const toasts: { t: TextLabel; at: number }[] = [];
 export function toast(text: string, color: string): void {
-	const t = label(root, text, new UDim2(1, -374, 0, 66), U(360, 20), 13, color);
-	t.TextXAlignment = Enum.TextXAlignment.Right;
+	const t = label(root, text, touch ? U(14, 66) : new UDim2(1, -374, 0, 66), U(360, 20), 13, color);
+	// On a phone the right-hand side is all buttons.
+	t.TextXAlignment = touch ? Enum.TextXAlignment.Left : Enum.TextXAlignment.Right;
 	t.TextStrokeTransparency = 0.35;
 	t.TextWrapped = true;
 	t.AutomaticSize = Enum.AutomaticSize.Y;
@@ -179,7 +180,7 @@ export function tick(dt: number): void {
 	}
 	let y = 66;
 	for (const k of toasts) {
-		k.t.Position = new UDim2(1, -374, 0, y);
+		k.t.Position = touch ? U(14, y) : new UDim2(1, -374, 0, y);
 		k.t.TextTransparency = math.clamp((t - k.at - 5.5) / 1.5, 0, 1);
 		y += math.max(20, k.t.AbsoluteSize.Y) + 3;
 	}

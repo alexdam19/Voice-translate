@@ -1,16 +1,38 @@
-import { Players } from '@rbxts/services';
+import { Players, Workspace } from '@rbxts/services';
 import { hex } from '../shared/play/make';
 
 /** The look of every screen: dark glass, cyan edges, amber for what matters, square corners and a pixel face. */
 export const C = { bg: '#0a0f14', panel: '#101820', edge: '#2a6f7f', cyan: '#40d0e8', amber: '#ffab40', red: '#ff5252', green: '#69f0ae', text: '#d8e6ea', dim: '#7f939b' };
 export const F = { title: Enum.Font.Arcade, body: Enum.Font.Code };
 
-export const root = new Instance('ScreenGui');
-root.Name = 'Ironcrawl';
-root.ResetOnSpawn = false;
-root.IgnoreGuiInset = true;
-root.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
-root.Parent = Players.LocalPlayer.WaitForChild('PlayerGui');
+const screen = new Instance('ScreenGui');
+screen.Name = 'Ironcrawl';
+screen.ResetOnSpawn = false;
+screen.IgnoreGuiInset = true;
+screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
+screen.Parent = Players.LocalPlayer.WaitForChild('PlayerGui');
+/** Everything is laid out for at least 1150 x 560; a smaller screen (a phone) gets it all shrunk to fit. */
+export const root = new Instance('Frame');
+root.BackgroundTransparency = 1;
+root.BorderSizePixel = 0;
+root.Parent = screen;
+const zoom = new Instance('UIScale');
+zoom.Parent = root;
+/** The room there is, in the units things are laid out in. */
+export const room = (): Vector2 => {
+	const v = Workspace.CurrentCamera ? Workspace.CurrentCamera.ViewportSize : new Vector2(1280, 720);
+	return new Vector2(v.X / zoom.Scale, v.Y / zoom.Scale);
+};
+{
+	const cam = Workspace.CurrentCamera!;
+	const fit = (): void => {
+		const v = cam.ViewportSize, k = math.clamp(math.min(v.X / 1150, v.Y / 560), 0.4, 1);
+		zoom.Scale = k;
+		root.Size = UDim2.fromScale(1 / k, 1 / k);
+	};
+	cam.GetPropertyChangedSignal('ViewportSize').Connect(fit);
+	fit();
+}
 
 export function box(parent: Instance | undefined, pos: UDim2, size: UDim2, color = C.panel, see = 0): Frame {
 	const f = new Instance('Frame');

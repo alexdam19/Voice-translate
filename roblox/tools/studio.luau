@@ -271,7 +271,7 @@ local function wire(v, depth)
 end
 local function pack(...) local a = table.pack(...) for i = 1, a.n do a[i] = wire(a[i]) end return a end
 function I:FireServer(...) local a = pack(...) self.OnServerEvent:Fire(M.player, table.unpack(a, 1, a.n)) end
-function I:FireClient(p, ...) if not M.listening then return end local a = pack(...) self.OnClientEvent:Fire(table.unpack(a, 1, a.n)) end
+function I:FireClient(p, ...) if not M.listening or (p and p ~= M.player) then return end local a = pack(...) self.OnClientEvent:Fire(table.unpack(a, 1, a.n)) end
 function I:FireAllClients(...) self:FireClient(nil, ...) end
 function I:InvokeServer(...) local a = pack(...) return wire(self.d.OnServerInvoke(M.player, table.unpack(a, 1, a.n))) end
 
@@ -316,7 +316,8 @@ local texts = {}
 service("HttpService").d.JSONEncode = function(_, d) table.insert(texts, json(d, "")) return "json" .. #texts end
 service("HttpService").d.JSONDecode = function(_, s) return json(texts[tonumber(s:sub(5))], "") end
 local players = service("Players")
-players.d.GetPlayers = function() return M.player and { M.player } or {} end
+local here = {}
+players.d.GetPlayers = function() return table.clone(here) end
 
 ---------------------------------------------------------------- code
 local function folder(name, parent, dir) local f = make("Folder", name, parent) rawset(f, "dir", dir) return f end
@@ -386,9 +387,11 @@ function M.mod(path)
 	for q in path:gmatch("[^/]+") do n = n:WaitForChild(q) end
 	return M.srvEnv.require(n)
 end
-function M.join()
-	local p = make("Player", "Tester", players)
-	p.UserId = 1 p.DisplayName = "Tester"
+M.screen = { 1280, 720 }
+function M.join(id)
+	id = id or 1
+	local p = make("Player", "Tester" .. id, players)
+	p.UserId = id p.DisplayName = "Tester " .. id
 	make("PlayerGui", "PlayerGui", p)
 	function p.d.LoadCharacter()
 		local c = make("Model", "Tester", ws)
@@ -398,10 +401,15 @@ function M.join()
 		p.Character = c
 		p.CharacterAdded:Fire(c)
 	end
-	M.player = p
-	players.LocalPlayer = p
+	-- The first is the one whose client runs here; the rest only act on the server.
+	if id == 1 then M.player = p players.LocalPlayer = p end
+	table.insert(here, p)
 	players.PlayerAdded:Fire(p)
+	return p
 end
+function M.quit(p) table.remove(here, table.find(here, p)) players.PlayerRemoving:Fire(p) end
+function M.actAs(p, ...) local a = pack(...) rs:FindFirstChild("Net"):FindFirstChild("Act").OnServerEvent:Fire(p, table.unpack(a, 1, a.n)) end
+function M.onTouch(w, h) M.screen = { w, h } cam.ViewportSize = vec2(w, h) local u = service("UserInputService") u.TouchEnabled = true u.MouseEnabled = false u.KeyboardEnabled = false end
 function M.client() M.listening = true M.cli, M.cliEnv = side("StarterPlayerScripts")("client", "main") end
 function M.key(k, down) service("UserInputService")[down and "InputBegan" or "InputEnded"]:Fire({ KeyCode = Enum.KeyCode[k], UserInputType = Enum.UserInputType[k == "MouseButton1" and k or "Keyboard"] }, false) end
 M.act = function(...) rs:FindFirstChild("Net"):FindFirstChild("Act"):FireServer(...) end
@@ -410,7 +418,7 @@ M.ws, M.cam, M.game, M.CFrame, M.vec, M.lighting, M.time = ws, cam, game, CFrame
 -- Where a bit of the interface is, in pixels.
 abs = function(t)
 	local p = t.d.Parent
-	local x, y, w, h = 0, 0, 1280, 720
+	local x, y, w, h = 0, 0, M.screen[1], M.screen[2]
 	if p and GUI[p.d.ClassName] then x, y, w, h = abs(p)
 	elseif p and p.d.ClassName == "SurfaceGui" then local s = p.Adornee.Size w, h = s.X * p.PixelsPerStud, s.Y * p.PixelsPerStud end
 	if not t.d.Size then return x, y, w, h end
@@ -447,6 +455,8 @@ function M.html(which)
 			local bg = d.BackgroundColor3
 			local a = 1 - d.BackgroundTransparency
 			local st = string.format("left:calc(%s%% + %spx);top:calc(%s%% + %spx);width:calc(%s%% + %spx);height:calc(%s%% + %spx);transform:translate(%s%%,%s%%) rotate(%sdeg);z-index:%d;background:rgba(%d,%d,%d,%s);", n(d.Position.X.Scale * 100), n(d.Position.X.Offset), n(d.Position.Y.Scale * 100), n(d.Position.Y.Offset), n(sx * 100), n(ox), n(sy * 100), n(oy), n(-d.AnchorPoint.X * 100), n(-d.AnchorPoint.Y * 100), n(d.Rotation), d.ZIndex, bg.R * 255, bg.G * 255, bg.B * 255, n(a))
+			local z = o:FindFirstChildOfClass("UIScale")
+			if z and z.Scale ~= 1 then st = st:gsub("rotate", "scale(" .. n(z.Scale) .. ") rotate") .. "transform-origin:" .. n(d.AnchorPoint.X * 100) .. "% " .. n(d.AnchorPoint.Y * 100) .. "%;" end
 			if d.ClipsDescendants or d.ClassName == "ScrollingFrame" then st ..= "overflow:hidden;" end
 			local s = o:FindFirstChildOfClass("UIStroke")
 			if s then st ..= "box-shadow:0 0 0 " .. s.Thickness .. "px #" .. s.Color:ToHex() .. ";" end
@@ -467,7 +477,7 @@ function M.html(which)
 		for _, k in o.kids do walk(k) end
 	end
 	local g = M.player.PlayerGui:FindFirstChild(which)
-	local w, h = 1280, 720
+	local w, h = M.screen[1], M.screen[2]
 	if g.Adornee then w, h = g.Adornee.Size.X * g.PixelsPerStud, g.Adornee.Size.Y * g.PixelsPerStud end
 	print("HTML " .. which .. " " .. n(w) .. " " .. n(h))
 	for _, k in g.kids do walk(k) end

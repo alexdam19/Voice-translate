@@ -4,7 +4,7 @@ import { COMPANIONS, RANKS } from '../shared/play/rank';
 import { MODULES, TITAN_DECK_INFO } from '../shared/sim/game/defs';
 import { survey, Tactical, World } from './map';
 import { now, type Base, type State } from './state';
-import { bar, box, button, C, clearKids, edge, label, root, U, type Bar } from './ui';
+import { bar, box, button, C, clearKids, edge, label, room, root, U, type Bar } from './ui';
 
 /** The screens on the cabin's console and back wall, and the full-size map (M, or the chart table). */
 
@@ -105,7 +105,7 @@ export function close(): void {
 }
 export function open(): void {
 	if (full.Visible) return close();
-	const v = Workspace.CurrentCamera ? Workspace.CurrentCamera.ViewportSize : new Vector2(1280, 720);
+	const v = room();
 	fit.Scale = math.min(1, (v.X - 20) / 940, (v.Y - 20) / 640);
 	full.Visible = true;
 	pick(showing);
