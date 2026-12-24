@@ -1,6 +1,7 @@
 import { Players, RunService, StarterGui, SoundService } from '@rbxts/services';
 import { readSnap } from '../shared/play/wire';
 import * as bodies from './bodies';
+import * as cockpit from './cockpit';
 import * as controls from './controls';
 import * as fx from './fx';
 import * as guns from './guns';
@@ -45,6 +46,7 @@ stateE.OnClientEvent.Connect((s) => {
 	now.s = s as State;
 	hud.show(now.s);
 	screens.state(now.s);
+	cockpit.state(now.s);
 });
 baseE.OnClientEvent.Connect((b) => {
 	now.base = b as Base;
@@ -101,6 +103,7 @@ RunService.BindToRenderStep('Ironcrawl', Enum.RenderPriority.Camera.Value + 1, (
 	people.tick(dt, os.clock());
 	fx.tick(dt);
 	screens.tick(dt);
+	cockpit.tick(dt);
 	hud.tick(dt);
 	mood += dt;
 	if (mood > 0.2 && now.s) {

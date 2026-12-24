@@ -99,12 +99,31 @@ function pick(w: 'near' | 'far'): void {
 	mapTitle.Text = 'CHART TABLE';
 	list();
 }
-export const mapOpen = (): boolean => full.Visible;
+export const mapOpen = (): boolean => full.Visible && !lent;
+let closed: () => void = () => {};
+/** Told when the map's own CLOSE is pressed. */
+export function setClosed(f: () => void): void {
+	closed = f;
+}
+/** The map on somebody else's glass (`w` x `h` across), or put away again. */
+let lent = false;
+export function embed(into?: Frame, w = 0, h = 0): void {
+	if (!into && !lent) return;
+	lent = into !== undefined;
+	full.Parent = into ?? root;
+	full.Visible = lent;
+	if (!lent) return;
+	fit.Scale = math.min(1.4, w / 940, h / 640);
+	pick(showing);
+}
 export function close(): void {
+	const was = lent;
 	full.Visible = false;
+	if (was) closed();
 }
 export function open(): void {
 	if (full.Visible) return close();
+	if (lent) return;
 	const v = room();
 	fit.Scale = math.min(1, (v.X - 20) / 940, (v.Y - 20) / 640);
 	full.Visible = true;

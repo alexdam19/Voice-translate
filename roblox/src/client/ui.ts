@@ -11,7 +11,7 @@ screen.ResetOnSpawn = false;
 screen.IgnoreGuiInset = true;
 screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
 screen.Parent = Players.LocalPlayer.WaitForChild('PlayerGui');
-/** Everything is laid out for at least 1150 x 560; a smaller screen (a phone) gets it all shrunk to fit. */
+/** Everything is laid out for at least 1150 x 560; a smaller screen (a phone) gets it all shrunk to fit, a bigger one grown. */
 export const root = new Instance('Frame');
 root.BackgroundTransparency = 1;
 root.BorderSizePixel = 0;
@@ -26,7 +26,8 @@ export const room = (): Vector2 => {
 {
 	const cam = Workspace.CurrentCamera!;
 	const fit = (): void => {
-		const v = cam.ViewportSize, k = math.clamp(math.min(v.X / 1150, v.Y / 560), 0.4, 1);
+		const v = cam.ViewportSize, up = math.min(v.X / 1280, v.Y / 720);
+		const k = up > 1 ? math.min(2.4, 1 + (up - 1) * 0.75) : math.clamp(math.min(v.X / 1150, v.Y / 560), 0.4, 1);
 		zoom.Scale = k;
 		root.Size = UDim2.fromScale(1 / k, 1 / k);
 	};

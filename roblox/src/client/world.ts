@@ -29,6 +29,10 @@ interface Piece {
 	/** Where each is, from the chunk's corner. */
 	at: CFrame[];
 	full: boolean;
+	/** Its parts have been put where they go since it was built. */
+	set: boolean;
+	/** Left where it was while out of sight. */
+	late: boolean;
 }
 export const pieces = new Map<number, Piece>();
 const keyOf = (cx: number, cy: number): number => cy * 65536 + cx;
@@ -60,7 +64,7 @@ function part(p: Piece, at: CFrame, sx: number, sy: number, sz: number, color: C
 	b.Size = new Vector3(sx, sy, sz);
 	b.Color = color;
 	b.Material = mat;
-	b.CastShadow = sy > 12;
+	b.CastShadow = sy > 12 && at.Y > 0;
 	b.Parent = outside;
 	p.parts.push(b);
 	p.at.push(at);
@@ -170,10 +174,31 @@ function clear(p: Piece): void {
 function build(p: Piece, full: boolean): void {
 	clear(p);
 	p.full = full;
+	p.set = false;
 	fresh = true;
 	ground(p);
 	lots(p);
 	clutter(p, count > most ? (full ? 8 : 0) : full ? 26 : 7);
+	if (full && count < most) detail(p);
+}
+
+/** Close by, the ground's own detail: drifts and stains that break up the patches, and stones. */
+const HARD = new Set<number>([TER.ROAD, TER.CONCRETE, TER.METAL, TER.WATER, TER.LAVA, TER.ACID]);
+function detail(p: Piece): void {
+	for (let i = 0; i < 7; i++) {
+		const a = rnd(p.cx + i * 3, p.cy, 11), b = rnd(p.cx, p.cy + i * 5, 12), c = rnd(p.cx + i, p.cy - i, 13);
+		const t = p.g.ter[math.min(3, math.floor(b * 4)) * 4 + math.min(3, math.floor(a * 4))];
+		if (HARD.has(t)) continue;
+		const col = shade(hex(TERRAIN[t]?.color ?? '#6a5540'), c * 0.12 - 0.06), mat = TER_MAT[t] ?? M.Ground;
+		if (i < 5) {
+			// A low drift: the very top of a great buried ball, so it has no edge.
+			const r = 26 + c * 80, up = 0.7 + b * 1.1;
+			part(p, new CFrame(a * CH * S, up - r, b * CH * S), r * 2, r * 2, r * 2, col, mat, Enum.PartType.Ball);
+		} else {
+			const s = 1.2 + c * 2.6;
+			part(p, new CFrame(a * CH * S, s * 0.3, b * CH * S).mul(CFrame.Angles(c * 2, a * 6, b * 2)), s * 1.4, s, s * 1.2, shade(col, -0.3), M.Slate);
+		}
+	}
 }
 
 const queue: Ground[] = [];
@@ -237,6 +262,18 @@ let pace = 1 / 60, paceT = 0, thin = 0;
 /** Where she was when everything was last moved, and whether anything's been built or cleared since. */
 let atX = 0, atY = 0, atR = 0, fresh = true;
 
+/** Something out of sight is still where it was a few frames ago. */
+let behind = false, turn = 0;
+const MID = new CFrame((CH * S) / 2, 0, (CH * S) / 2);
+/** Could any of the chunk round this spot be on the screen? */
+function seen(at: CFrame): boolean {
+	const cam = Workspace.CurrentCamera!, v = at.Position.sub(cam.CFrame.Position), d = v.Magnitude;
+	if (d < 170) return true;
+	const size = cam.ViewportSize, wide = size.X / math.max(1, size.Y);
+	const half = math.atan(math.tan(math.rad(cam.FieldOfView) / 2) * math.sqrt(1 + wide * wide));
+	return math.acos(math.clamp(v.Dot(cam.CFrame.LookVector) / d, -1, 1)) < half + math.asin(math.min(1, 100 / d));
+}
+
 /** Fewer rocks and trees when frames come slowly, more again when there's time to spare. */
 function ease(dt: number): void {
 	pace += (math.min(dt, 0.2) - pace) * math.min(1, dt * 1.5);
@@ -257,7 +294,7 @@ export function tick(dt: number): void {
 		const g = queue.shift()!;
 		const k = keyOf(g.cx, g.cy), old = pieces.get(k);
 		if (old) clear(old);
-		const p: Piece = { cx: g.cx, cy: g.cy, g, parts: [], at: [], full: false };
+		const p: Piece = { cx: g.cx, cy: g.cy, g, parts: [], at: [], full: false, set: false, late: false };
 		pieces.set(k, p);
 		build(p, far(p) < 5);
 	}
@@ -281,8 +318,11 @@ export function tick(dt: number): void {
 			}
 		}
 	}
-	// Parked: nothing out there has to move.
-	if (!fresh && math.abs(ship.x - atX) < 0.002 && math.abs(ship.y - atY) < 0.002 && math.abs(ship.rot - atR) < 0.00002) return;
+	// Parked: nothing out there has to move, once what's out of sight has caught up.
+	const moved = fresh || math.abs(ship.x - atX) >= 0.002 || math.abs(ship.y - atY) >= 0.002 || math.abs(ship.rot - atR) >= 0.00002;
+	if (!moved && !behind) return;
+	behind = false;
+	turn++;
 	fresh = false;
 	atX = ship.x;
 	atY = ship.y;
@@ -290,7 +330,16 @@ export function tick(dt: number): void {
 	parts.clear();
 	frames.clear();
 	for (const [, p] of pieces) {
+		if (!moved && !p.late) continue;
 		const w = worldCF(p.cx * CH, p.cy * CH);
+		// What the camera can't see only needs to keep up roughly; it's put right the moment it comes into view.
+		if (moved && p.set && (turn + p.cx * 3 + p.cy) % 6 !== 0 && !seen(w.mul(MID))) {
+			p.late = true;
+			behind = true;
+			continue;
+		}
+		p.late = false;
+		p.set = true;
 		for (let i = 0; i < p.parts.size(); i++) {
 			parts.push(p.parts[i]);
 			frames.push(w.mul(p.at[i]));

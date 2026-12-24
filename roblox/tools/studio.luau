@@ -110,6 +110,15 @@ CF.__index = function(t, k)
 	elseif k == "LookVector" then return vec(-t.r[3], -t.r[6], -t.r[9]) elseif k == "RightVector" then return vec(t.r[1], t.r[4], t.r[7]) elseif k == "UpVector" then return vec(t.r[2], t.r[5], t.r[8]) end
 	return CF[k]
 end
+function CF:Lerp(o, k)
+	-- (Near enough: each axis eased and squared up again.)
+	local a, b, m = self.r, o.r, {}
+	for i = 1, 9 do m[i] = a[i] + (b[i] - a[i]) * k end
+	local z = vec(m[3], m[6], m[9]).Unit
+	local x = vec(m[2], m[5], m[8]):Cross(z).Unit
+	local y = z:Cross(x)
+	return cf(self.p:Lerp(o.p, k), { x.X, y.X, z.X, x.Y, y.Y, z.Y, x.Z, y.Z, z.Z })
+end
 function CF:Inverse()
 	local r = self.r
 	local t = { r[1], r[4], r[7], r[2], r[5], r[8], r[3], r[6], r[9] }
@@ -153,7 +162,7 @@ end })
 local Inst, I = {}, {}
 local GUI = { Frame = 1, TextLabel = 1, TextButton = 1, ScrollingFrame = 1, ImageLabel = 1 }
 local PART = { Part = 1, WedgePart = 1, Seat = 1, SpawnLocation = 1 }
-local EVENTS = { InputBegan = 1, InputEnded = 1, InputChanged = 1, Activated = 1, Triggered = 1, Died = 1, CharacterAdded = 1, PlayerAdded = 1, PlayerRemoving = 1, OnServerEvent = 1, OnClientEvent = 1, Heartbeat = 1, RenderStepped = 1, Stepped = 1, ChildAdded = 1 }
+local EVENTS = { MouseEnter = 1, MouseLeave = 1, InputBegan = 1, InputEnded = 1, InputChanged = 1, Activated = 1, Triggered = 1, Died = 1, CharacterAdded = 1, PlayerAdded = 1, PlayerRemoving = 1, OnServerEvent = 1, OnClientEvent = 1, Heartbeat = 1, RenderStepped = 1, Stepped = 1, ChildAdded = 1 }
 local DEFAULT = {
 	part = function() return { CFrame = CFrame.new(), Size = vec(4, 1, 2), Color = col(0.64, 0.64, 0.65), Transparency = 0, Reflectance = 0, Anchored = false, CanCollide = true, CanQuery = true, CastShadow = true, Material = Enum.Material.Plastic, Shape = Enum.PartType.Block, AssemblyLinearVelocity = vec() } end,
 	gui = function() return { Position = udim2(), Size = udim2(), Visible = true, ZIndex = 1, Rotation = 0, AnchorPoint = vec2(), BackgroundColor3 = col(0.64, 0.64, 0.64), BackgroundTransparency = 0, CanvasPosition = vec2(), Text = "", TextSize = 14, TextTransparency = 0 } end,
@@ -343,9 +352,21 @@ function I:WaitForChild(n, limit)
 	return find(self, n, limit)
 end
 local base = getfenv()
+-- A sequence's keypoints, with Roblox's own rules: 2 to 20 of them, from 0 to 1, in order.
+function M.keys(a, b, kind)
+	if type(a) ~= "table" or a.kind == "Color3" then return { { Time = 0, Value = a }, { Time = 1, Value = if b == nil then a else b } } end
+	if #a < 2 or #a > 20 then error(kind .. ": wants 2 to 20 keypoints, got " .. #a, 3) end
+	if a[1].Time ~= 0 or a[#a].Time ~= 1 then error(kind .. ": must run from 0 to 1", 3) end
+	for i, k in a do if k.kind ~= kind then error("wants " .. kind, 3) end if i > 1 and k.Time < a[i - 1].Time then error(kind .. ": out of order", 3) end end
+	return a
+end
 local function side(name)
 	local cache, loading = {}, {}
-	local env = setmetatable({ _G = {}, game = game, workspace = ws, task = task, Vector3 = Vector3, Vector2 = { new = vec2 }, Color3 = Color3, CFrame = CFrame, UDim = { new = udim }, Enum = Enum, warn = function(...) problem("warn: " .. table.concat({ ... }, " ")) end, shared = {}, tick = now,
+	local env = setmetatable({ _G = {}, game = game, workspace = ws, task = task, Vector3 = Vector3, Vector2 = { new = vec2 }, Color3 = Color3, CFrame = CFrame, UDim = { new = udim }, NumberRange = { new = function(a, b) return { Min = a, Max = b or a, kind = "NumberRange" } end },
+		ColorSequenceKeypoint = { new = function(t, c) assert(c.kind == "Color3") return { Time = t, Value = c, kind = "ColorSequenceKeypoint" } end },
+		NumberSequenceKeypoint = { new = function(t, v) return { Time = t, Value = v, kind = "NumberSequenceKeypoint" } end },
+		ColorSequence = { new = function(a, b) return { Keypoints = M.keys(a, b, "ColorSequenceKeypoint"), kind = "ColorSequence" } end },
+		NumberSequence = { new = function(a, b) return { Keypoints = M.keys(a, b, "NumberSequenceKeypoint"), kind = "NumberSequence" } end }, Enum = Enum, warn = function(...) problem("warn: " .. table.concat({ ... }, " ")) end, shared = {}, tick = now,
 		UDim2 = { new = function(a, b, c, d) if type(a) == "table" then return udim2(a.Scale, a.Offset, b.Scale, b.Offset) end return udim2(a, b, c, d) end, fromScale = function(x, y) return udim2(x, 0, y, 0) end, fromOffset = function(x, y) return udim2(0, x, 0, y) end },
 		Instance = { new = function(c, p) return make(c, nil, p) end }, DateTime = { now = function() return { UnixTimestampMillis = os.time() * 1000 } end },
 		os = setmetatable({ clock = now }, { __index = os }), typeof = function(v) return type(v) == "table" and rawget(v, "kind") or type(v) end }, { __index = base })
@@ -440,6 +461,11 @@ function M.parts()
 			for i = 1, 9 do q[#q + 1] = string.format("%.4f", r[i]) end
 			print(table.concat(q, " "))
 		end
+		if (d.ClassName == "PointLight" or d.ClassName == "SpotLight" or d.ClassName == "SurfaceLight") and d.Parent.CFrame then
+			local c, face = d.Parent.CFrame, d.Face and d.Face.Name or "Front"
+			local dir = face == "Bottom" and -c.UpVector or face == "Top" and c.UpVector or face == "Left" and -c.RightVector or face == "Right" and c.RightVector or face == "Back" and -c.LookVector or c.LookVector
+			print(table.concat({ "L", d.ClassName, d.Color:ToHex(), n(d.Range), n(d.Brightness), n(d.Angle or 90), n(c.X), n(c.Y), n(c.Z), n(dir.X), n(dir.Y), n(dir.Z) }, " "))
+		end
 		for _, k in o.kids do walk(k) end
 	end
 	walk(ws)
@@ -460,7 +486,20 @@ function M.html(which)
 			if d.ClipsDescendants or d.ClassName == "ScrollingFrame" then st ..= "overflow:hidden;" end
 			local s = o:FindFirstChildOfClass("UIStroke")
 			if s then st ..= "box-shadow:0 0 0 " .. s.Thickness .. "px #" .. s.Color:ToHex() .. ";" end
-			if o:FindFirstChildOfClass("UICorner") then st ..= "border-radius:50%;" end
+			local rc = o:FindFirstChildOfClass("UICorner")
+			if rc then st ..= rc.CornerRadius.Scale > 0 and "border-radius:" .. n(rc.CornerRadius.Scale * 100) .. "%;" or "border-radius:" .. n(rc.CornerRadius.Offset) .. "px;" end
+			local gr = o:FindFirstChildOfClass("UIGradient")
+			if gr then
+				-- Its colours multiply the box's own; Roblox's 0 degrees runs left to right.
+				local all = {}
+				for _, q in gr.Color and gr.Color.Keypoints or gr.Transparency.Keypoints do
+					local see = 0
+					local c = gr.Color and q.Value or col(1, 1, 1)
+					if gr.Transparency then local ks = gr.Transparency.Keypoints see = gr.Color and ks[1].Value + (ks[#ks].Value - ks[1].Value) * q.Time or q.Value end
+					table.insert(all, string.format("rgba(%d,%d,%d,%s) %s%%", bg.R * c.R * 255, bg.G * c.G * 255, bg.B * c.B * 255, n(a * (1 - see)), n(q.Time * 100)))
+				end
+				st = st:gsub("background:rgba%b()", function() return "background:linear-gradient(" .. (gr.Rotation or 0) + 90 .. "deg," .. table.concat(all, ",") .. ")" end)
+			end
 			if o:FindFirstChildOfClass("UIListLayout") then st ..= "display:flex;flex-direction:column;gap:6px;" end
 			if d.Parent:FindFirstChildOfClass("UIListLayout") then st = st:gsub("left:.-;top:.-;", "position:relative;flex:none;") end
 			local text = ""

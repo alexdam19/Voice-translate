@@ -1,9 +1,10 @@
 import { Players, ProximityPromptService, UserInputService, Workspace } from '@rbxts/services';
 import { WEAPONS } from '../shared/sim/shared/weapons';
 import { TITAN_DECK_INFO } from '../shared/sim/game/defs';
-import { CAB, DECKS, floorY, isGunStation, LIFTS, S, STATIONS } from '../shared/play/layout';
+import { CAB, DECKS, floorY, HULL_L, isGunStation, LIFTS, ROOF_Y, S, STATIONS } from '../shared/play/layout';
 import { hex, put } from '../shared/play/make';
 import { along, hostile, nameOf } from './bodies';
+import * as cockpit from './cockpit';
 import { tracer } from './fx';
 import { guns, mine } from './guns';
 import { asked, setKeys, setOnCard, touch } from './hud';
@@ -115,8 +116,9 @@ if (touch) {
 
 const held = { w: false, s: false, a: false, d: false };
 let sentX = 0, sentY = 0;
-const pad = box(root, new UDim2(), UDim2.fromScale(1, 1), C.bg, 1);
+const pad = box(root, U(cockpit.GLASS.x, cockpit.GLASS.y), new UDim2(1, -cockpit.GLASS.x * 2, 1, -(cockpit.GLASS.y + cockpit.GLASS.foot)), C.bg, 1);
 pad.Visible = false;
+pad.ZIndex = 8;
 /** Buttons for thumbs: hold to steer. */
 function hold(text: string, pos: UDim2, on: (v: boolean) => void): void {
 	const b = button(pad, text, pos, U(74, 60), () => {}, C.cyan, 18);
@@ -127,19 +129,26 @@ function hold(text: string, pos: UDim2, on: (v: boolean) => void): void {
 	b.InputEnded.Connect(set(false));
 }
 const helmPad = pad;
-hold('LEFT', new UDim2(0, 30, 1, -300), (v) => (held.a = v));
-hold('RIGHT', new UDim2(0, 114, 1, -300), (v) => (held.d = v));
-hold('AHEAD', new UDim2(1, -110, 1, -300), (v) => (held.w = v));
-hold('BACK', new UDim2(1, -110, 1, -232), (v) => (held.s = v));
-button(pad, 'STAND', new UDim2(1, -110, 0, 112), U(74, 36), () => act('stand'), C.red);
+hold('LEFT', new UDim2(0, 18, 1, -136), (v) => (held.a = v));
+hold('RIGHT', new UDim2(0, 102, 1, -136), (v) => (held.d = v));
+hold('AHEAD', new UDim2(1, -92, 1, -204), (v) => (held.w = v));
+hold('BACK', new UDim2(1, -92, 1, -136), (v) => (held.s = v));
 
-const SWITCH: [Enum.KeyCode, string, string][] = [[K.R, 'od', 'OVERDRIVE'], [K.H, 'horn', 'HORN'], [K.F, 'smoke', 'SMOKE'], [K.T, 'sand', 'SAND'], [K.C, 'halon', 'HALON'], [K.V, 'drill', 'DRILL'], [K.G, 'gate', 'GATE'], [K.L, 'lights', 'LIGHTS'], [K.X, 'stop', 'STOP']];
-const board = box(root, new UDim2(0.5, -290, 1, -150), U(580, 60), C.bg, 0.35);
-board.Visible = false;
-edge(board, C.edge, 1);
-const flick = (w: string): void => (w === 'stop' ? act('lever', 0) : act('switch', w));
-const lamps = new Map<string, TextButton>();
-SWITCH.forEach(([k, w, n], i) => lamps.set(w, button(board, touch ? n : `${n}\n[${k.Name}]`, U(6 + i * 64, 8), U(58, 44), () => flick(w), C.cyan, 10)));
+/** Where the helm looks from: an optic on the prow, over the guns, with nothing between it and the ground ahead. */
+const EYE = new Vector3(HULL_L / 2 - 6, ROOF_Y + 34, 0);
+const VIEW = CFrame.lookAt(EYE, EYE.add(new Vector3(1, -0.3, 0)));
+let from = VIEW, swing = 1;
+/** The view swings out from the seat to the optic, then stays put; the mouse is free for the screens. */
+function helmTick(dt: number): void {
+	const cam = Workspace.CurrentCamera!;
+	swing = math.min(1, swing + dt / 0.7);
+	const k = swing * swing * (3 - 2 * swing);
+	cam.CameraType = Enum.CameraType.Scriptable;
+	cam.FieldOfView = 70;
+	cam.CFrame = swing < 1 ? from.Lerp(VIEW, k) : VIEW;
+	UserInputService.MouseBehavior = Enum.MouseBehavior.Default;
+	helmPad.Visible = touch && cockpit.clear();
+}
 
 /* ---------------- a gun ---------------- */
 
@@ -174,7 +183,7 @@ function enter(m: Mode): void {
 	mode = m;
 	const cam = Workspace.CurrentCamera!, h = human();
 	helmPad.Visible = touch && m === 'helm';
-	board.Visible = m === 'helm';
+	cockpit.show(m === 'helm');
 	sight.Visible = m === 'gun';
 	held.w = held.s = held.a = held.d = false;
 	if (m !== 'gun') {
@@ -182,20 +191,16 @@ function enter(m: Mode): void {
 		if (firing) act('trigger', false);
 		firing = false;
 		cam.FieldOfView = 70;
-		if (cam.CameraType === Enum.CameraType.Scriptable) cam.CameraType = Enum.CameraType.Custom;
+		if (m === 'foot' && cam.CameraType === Enum.CameraType.Scriptable) cam.CameraType = Enum.CameraType.Custom;
 		if (h) cam.CameraSubject = h;
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default;
 		if (h) h.WalkSpeed = 24;
 	}
-	// At the wheel you look out through your own eyes.
-	const wasFirst = me.CameraMode === Enum.CameraMode.LockFirstPerson;
-	me.CameraMode = m === 'helm' ? Enum.CameraMode.LockFirstPerson : Enum.CameraMode.Classic;
-	// Roblox leaves the camera inside your head after that: push it back out.
-	if (wasFirst && m !== 'helm') {
-		me.CameraMinZoomDistance = 12;
-		task.delay(0.2, () => (me.CameraMinZoomDistance = 0.5));
+	if (m === 'helm') {
+		from = cam.CFrame;
+		swing = 0;
 	}
-	setKeys(m === 'helm' ? 'W/S lever  A/D steer  M map  SPACE stand up' : m === 'gun' ? 'CLICK fire  R reload  Q/E change gun  WHEEL zoom  SPACE leave' : 'E use  CLICK rivet gun  M map  B shipyard  P crew  1-4 cards');
+	setKeys(m === 'gun' ? 'CLICK fire  R reload  Q/E change gun  WHEEL zoom  SPACE leave' : 'E use  CLICK rivet gun  M map  B shipyard  P crew  1-4 cards');
 }
 
 export function onGun(id?: number): void {
@@ -315,7 +320,7 @@ const CARD: Enum.KeyCode[] = [K.One, K.Two, K.Three, K.Four], PICK: Enum.KeyCode
 UserInputService.InputBegan.Connect((i, taken) => {
 	const k = i.KeyCode;
 	if (UserInputService.GetFocusedTextBox()) return;
-	if (k === K.M) return screens.open();
+	if (k === K.M) return mode === 'helm' ? cockpit.pick('map') : screens.open();
 	if (k === K.B) return panels.open('yard');
 	if (k === K.P) return panels.open('crew');
 	if (k === K.N) return act('skip');
@@ -327,7 +332,7 @@ UserInputService.InputBegan.Connect((i, taken) => {
 		else if (k === K.S || k === K.Down) held.s = true;
 		else if (k === K.A || k === K.Left) held.a = true;
 		else if (k === K.D || k === K.Right) held.d = true;
-		else for (const [q, w] of SWITCH) if (q === k) flick(w);
+		else for (const [q, w] of cockpit.SWITCH) if (q === k) cockpit.flick(w);
 		return;
 	}
 	if (mode === 'gun') {
@@ -380,6 +385,7 @@ export function tick(dt: number): void {
 	if (mode === 'foot' && s === 'helm') enter('helm');
 	else if (mode === 'helm' && s !== 'helm') enter('foot');
 	if (mode === 'gun') gunTick(dt);
+	else if (mode === 'helm') helmTick(dt);
 	else if (mode === 'foot' && shooting && !panels.isOpen() && !screens.mapOpen()) rivet();
 	if (liftF.Visible) {
 		const r = me.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
@@ -392,14 +398,13 @@ export function tick(dt: number): void {
 		sentY = y;
 		act('drive', x, y);
 	}
-	const st = now.s;
-	if (st && board.Visible) for (const [w, b] of lamps) b.TextColor3 = hex((w === 'od' && st.od > 0) || (w === 'drill' && st.drill) || (w === 'lights' && st.lights) || (w === 'gate' && st.gate !== undefined) ? C.amber : C.cyan);
-	// The wheel turns with her, whoever has it.
+	// The yoke turns with her, whoever has it.
 	if (wheel.size() === 0) {
 		const f = Workspace.FindFirstChild('Titan')?.FindFirstChild('Cabin')?.FindFirstChild('Wheel');
 		if (f) for (const p of f.GetChildren()) if (p.IsA('BasePart')) wheel.push({ p, at: p.CFrame });
 	}
-	turnW += ((mode === 'helm' ? x : 0) * 1.6 - turnW) * math.min(1, dt * 4);
+	turnW += ((mode === 'helm' ? x : 0) * 0.8 - turnW) * math.min(1, dt * 4);
+	cockpit.rudder.at = math.abs(turnW) < 0.01 ? 0 : turnW / 0.8;
 	const c = new CFrame(CAB.x1 - 11, CAB.y + 3, 0);
 	for (const w of wheel) w.p.CFrame = c.mul(CFrame.Angles(turnW, 0, 0)).mul(c.Inverse()).mul(w.at);
 }

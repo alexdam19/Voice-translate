@@ -2,7 +2,12 @@ import { DataStoreService, Lighting, Players, RunService, Workspace } from '@rbx
 import { useSaveStore } from '../shared/compat/place';
 import { bounties, isDocked, mission } from '../shared/sim/game/campaign';
 import { MODULES } from '../shared/sim/game/defs';
+import { crewSummary, maxTeams, openJobs } from '../shared/sim/game/systems/crewops';
+import { driveSpec } from '../shared/sim/game/systems/engine';
+import { CRUDE_MAX } from '../shared/sim/game/systems/fuel';
 import { gunInfo } from '../shared/sim/game/systems/gunner';
+import { HALON_CD, HORN_CD, SAND_CD, SMOKE_CD } from '../shared/sim/game/systems/helm';
+import { comfort, fuelBurn, outsideTemp, SYSTEMS } from '../shared/sim/game/systems/titan';
 import { ZONES } from '../shared/sim/shared/zones';
 import { GATE } from '../shared/sim/shared/compound';
 import { CAB } from '../shared/play/layout';
@@ -74,11 +79,43 @@ useSaveStore({
 
 /* ---------------- light, and the players ---------------- */
 
-Lighting.Ambient = Color3.fromRGB(70, 72, 80);
+// Low warm sun, cool fill, soft shadows. (Older versions of Studio may not know the last two settings.)
+Lighting.Ambient = Color3.fromRGB(74, 80, 94);
 Lighting.OutdoorAmbient = Color3.fromRGB(110, 112, 118);
-Lighting.Brightness = 2.2;
-Lighting.ClockTime = 15.2;
+Lighting.Brightness = 2.7;
+Lighting.ClockTime = 15.9;
+Lighting.GeographicLatitude = 24;
 Lighting.GlobalShadows = true;
+Lighting.ShadowSoftness = 0.45;
+Lighting.EnvironmentDiffuseScale = 0.6;
+Lighting.EnvironmentSpecularScale = 0.85;
+Lighting.ExposureCompensation = 0.12;
+pcall(() => {
+	Lighting.LightingStyle = Enum.LightingStyle.Realistic;
+	Lighting.PrioritizeLightingQuality = true;
+});
+{
+	const glow = new Instance('BloomEffect');
+	glow.Intensity = 0.55;
+	glow.Size = 26;
+	glow.Threshold = 1.3;
+	glow.Parent = Lighting;
+	const tone = new Instance('ColorCorrectionEffect');
+	tone.Contrast = 0.1;
+	tone.Saturation = 0.06;
+	tone.TintColor = Color3.fromRGB(255, 249, 240);
+	tone.Parent = Lighting;
+	const rays = new Instance('SunRaysEffect');
+	rays.Intensity = 0.07;
+	rays.Spread = 0.6;
+	rays.Parent = Lighting;
+	const lens = new Instance('DepthOfFieldEffect');
+	lens.FarIntensity = 0.12;
+	lens.NearIntensity = 0;
+	lens.FocusDistance = 40;
+	lens.InFocusRadius = 260;
+	lens.Parent = Lighting;
+}
 Workspace.FallenPartsDestroyHeight = -300;
 Players.CharacterAutoLoads = false;
 
@@ -155,6 +192,28 @@ function base(): unknown {
 	};
 }
 
+const r2 = (v: number): number => math.round(v * 100) / 100;
+/** The compartments with something wrong in them: which, and how badly. */
+function worst(all: number[], from: number): [number, number][] {
+	const out: [number, number][] = [];
+	all.forEach((v, i) => {
+		if (v > from) out.push([i, r2(v)]);
+	});
+	return out;
+}
+/** Everything the helm's monitors show about the ship herself (see client/cockpit.ts). */
+function vitals(): unknown {
+	const g = run.g, t = g.titan, h = g.helm, ds = driveSpec(g, g.player), c = crewSummary(g), z = t.zones;
+	const nav = g.crew.find((k) => k.role === 'driver') ?? g.crew[0];
+	return {
+		zones: [z.bow, z.port, z.starboard, z.stern, z.roof].map(r2), tracks: t.crawlers.map(r2), rings: t.toroids.map((v, i) => (h.toroids[i] ? r2(v) : -1)), systems: SYSTEMS.map((k) => r2(t.systems[k.key])),
+		fire: worst(t.fire, 0.02), flood: worst(t.flood, 0.05),
+		charge: r2(g.player.spool), stages: ds.odStages, engine: ds.def.name, burn: r2(fuelBurn(g) * 60), top: r2(g.player.stats.topSpeed), crude: r2(t.crude / CRUDE_MAX), air: r2(t.oxygen / 0.21), temp: math.round(t.temp), out: math.round(outsideTemp(g)),
+		crew: [c.aboard, c.bunks, c.onDuty, c.posts], rest: r2(1 - g.life.fatigue), food: r2(1 - g.life.hunger), comfort: r2(comfort(g)), teams: [g.teams.filter((k) => k.phase !== 'back').size(), maxTeams(g), openJobs(g).size()],
+		cool: { horn: r2(h.hornCd / HORN_CD), smoke: r2(h.smokeCd / SMOKE_CD), sand: r2(h.sandCd / SAND_CD), halon: r2(h.halonCd / HALON_CD) }, pilot: nav ? nav.name : '',
+	};
+}
+
 function state(): Record<string, unknown> {
 	const p = run.g.player, t = run.g.titan, h = run.g.helm, w = run.g.wave;
 	const items: Record<string, number> = {};
@@ -184,6 +243,7 @@ function state(): Record<string, unknown> {
 		gate: run.g.compound.prompt, docked: isDocked(run.g), radio: radio(), guns, score: sc, rank, need: RANKS[rank + 1]?.need, from: RANKS[rank].need,
 		next: RANKS[rank + 1] ? { name: RANKS[rank + 1].name, pal: RANKS[rank + 1].companion !== undefined ? COMPANIONS[RANKS[rank + 1].companion!].name : '' } : undefined,
 		marked: markedId(), done: run.g.campaign.finale === 'won', warXp: math.floor(run.g.warXp), free: run.g.freeBuilders(), builders: run.g.builders(), crewN: run.g.crew.size(),
+		ship: vitals(),
 		queue: run.g.player.modules.filter((k) => !k.built).map((k) => MODULES[k.key].name),
 	};
 }

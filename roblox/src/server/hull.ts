@@ -1,9 +1,10 @@
 import { Workspace } from '@rbxts/services';
 import { TITAN_DECK_INFO } from '../shared/sim/game/defs';
-import { CAB, CELL, DECK_H, DECKS, floorY, HULL_L, HULL_W, KEEL, LIFTS, ROOF_Y, STATIONS } from '../shared/play/layout';
+import { CAB, CELL, DECK_H, DECKS, floorY, HULL_L, HULL_W, KEEL, LIFTS, ROOF_Y } from '../shared/play/layout';
 import { lamp, put, rod, sign } from '../shared/play/make';
+import { cabin } from './cabin';
 
-/** The parts of the Titan that never change: hull, decks, windows, crawlers, lifts and the captain's cabin. */
+/** The parts of the Titan that never change: hull, decks, windows, crawlers, and lifts (the captain's cabin is in cabin.ts). */
 
 const M = Enum.Material;
 const HX = HULL_L / 2, HZ = HULL_W / 2;
@@ -126,105 +127,35 @@ function roof(): void {
 	for (let i = 0; i < 5; i++) put(f, 30 - i * 26, ROOF_Y + 0.14, 0, 20, 0.12, 10, GLASS, { mat: M.Glass, see: 0.35, shadow: false });
 }
 
-function cabin(): void {
-	const f = folder('Cabin');
-	const { x0, x1, z, y, h } = CAB;
-	const L = x1 - x0, mx = (x0 + x1) / 2;
-	const wallC = '#343a43', trim = '#c8963c';
-	put(f, mx, y - 1, 0, L, 2, z * 2, '#4a3a2c', { mat: M.WoodPlanks, name: 'Floor' });
-	put(f, mx, y + 0.05, 0, L - 6, 0.12, 9, '#5a1f1f', { mat: M.Fabric, shadow: false });
-	put(f, mx - 1, y + h + 0.6, 0, L + 6, 1.2, z * 2 + 4, wallC, { mat: M.Metal });
-	// Glass all round: a low sill, tall panes, and mullions a hand wide.
+/** What makes plate look like a machine: seams, rivet lines, vents, streaks of rust, floodlights and her number. */
+function dress(): void {
+	const f = folder('Dress');
+	const low = floorY(7) - 1, tall = DECK_H * 2 + 2;
 	for (const s of [-1, 1]) {
-		put(f, mx, y + 1.4, s * z, L, 2.8, 1, wallC, { mat: M.Metal });
-		put(f, mx, y + 7.9, s * z, L, 10.2, 0.3, GLASS, { mat: M.Glass, see: 0.88, shadow: false });
-		put(f, mx, y + 14, s * z, L, 2, 1, wallC, { mat: M.Metal });
-		for (const x of [x0 + 0.5, x0 + 18, x0 + 35, x1 - 0.5]) put(f, x, y + h / 2, s * z, 0.9, h, 1.1, trim, { mat: M.Metal });
-	}
-	put(f, x1, y + 1.2, 0, 1, 2.4, z * 2, wallC, { mat: M.Metal });
-	put(f, x1 + 0.6, y + 7.9, 0, 0.3, 11.4, z * 2, GLASS, { mat: M.Glass, see: 0.9, shadow: false });
-	put(f, x1, y + 14.3, 0, 1.2, 1.6, z * 2, wallC, { mat: M.Metal });
-	for (const k of [-z, -z / 3, z / 3, z]) put(f, x1, y + h / 2, k, 0.8, h, 0.6, trim, { mat: M.Metal });
-	// The rear bulkhead, with the door out to the battle deck and a ramp down.
-	for (const s of [-1, 1]) put(f, x0, y + h / 2, s * (z + 4) / 2 + s * 0, 1, h, z - 4, wallC, { mat: M.Metal });
-	put(f, x0, y + 12, 0, 1, h - 9, 8, wallC, { mat: M.Metal });
-	const up = y - ROOF_Y;
-	put(f, x0 - 10, ROOF_Y + up / 2, 0, 10, up, 20, '#3a3f46', { mat: M.DiamondPlate, wedge: true, turn: CFrame.Angles(0, math.pi / 2, 0), name: 'Stairs' });
-	for (const s of [-1, 1]) put(f, x0 - 10, ROOF_Y + up / 2 + 3, s * 5.4, 0.5, 0.5, 23, trim, { mat: M.Metal, turn: CFrame.Angles(0, math.pi / 2, 0).mul(CFrame.Angles(-math.atan2(up, 20), 0, 0)) });
-	// What it stands on.
-	put(f, mx, ROOF_Y + up / 2 - 1, 0, L - 4, up - 2, z * 2 - 6, wallC, { mat: M.Metal });
-	for (const s of [-1, 1]) put(f, mx, ROOF_Y + up / 2, s * (z - 2.9), L - 10, 1, 0.3, '#ffab00', { mat: M.Neon, ghost: true });
-	put(f, x0 - 0.7, y + 9.9, 0, 0.3, 1.2, 8, '#ff7043', { mat: M.Neon, ghost: true });
-	// The console across the bow.
-	put(f, x1 - 4.4, y + 0.9, 0, 6, 1.8, z * 2 - 6, '#22262d', { mat: M.Metal });
-	put(f, x1 - 8.4, y + 0.5, 0, 0.3, 0.2, z * 2 - 6, '#40d0e8', { mat: M.Neon, ghost: true });
-	const screen = (name: string, x: number, yy: number, zz: number, w: number, hh: number, yaw: number, tilt: number): BasePart => {
-		const p = put(f, x, yy, zz, w, hh, 0.35, '#0a0f14', { name, turn: CFrame.Angles(0, yaw, 0).mul(CFrame.Angles(tilt, 0, 0)), shadow: false });
-		put(f, x, yy, zz, w + 0.7, hh + 0.7, 0.3, trim, { mat: M.Metal, turn: CFrame.Angles(0, yaw, 0).mul(CFrame.Angles(tilt, 0, 0)).mul(new CFrame(0, 0, 0.12)), shadow: false });
-		return p;
-	};
-	// A screen's Front face (-Z) looks back at the crew: toward -X from the bow.
-	const aft = math.pi / 2;
-	screen('Tactical', x1 - 6.6, y + 3, 17, 17, 5.6, aft, 0.95);
-	screen('Gauges', x1 - 6.9, y + 2.3, 0, 11, 3.6, aft, 1);
-	screen('World', x1 - 6.6, y + 3, -17, 17, 5.6, aft, 0.95);
-	screen('Rank', x0 + 0.9, y + 8.6, 16, 18, 8, -aft, 0);
-	screen('Aboard', x0 + 0.9, y + 8.6, -16, 18, 8, -aft, 0);
-	for (const s of [13, -13]) {
-		put(f, x0 + 2.2, y + 1.6, s, 3, 3.2, 14, '#22262d', { mat: M.Metal });
-		put(f, x0 + 3.9, y + 3.1, s, 0.3, 0.2, 14, s > 0 ? '#ffab40' : '#69f0ae', { mat: M.Neon, ghost: true });
-	}
-	for (const st of STATIONS) {
-		const look = new Vector3(math.cos(st.face), 0, math.sin(st.face));
-		// The captain sits on a dais, to see over the console.
-		const lift = st.key === 'helm' ? 1.5 : 0;
-		if (lift > 0) rod(f, st.x, y + lift / 2, st.z, 4.4, lift, '#3a2a20', 'y', { mat: M.Wood });
-		const at = new Vector3(st.x, y + 1.3 + lift, st.z);
-		if (st.key !== 'helm' && st.key.sub(1, 3) !== 'gun') continue;
-		const seat = new Instance('Seat');
-		seat.Name = st.key;
-		seat.Anchored = true;
-		seat.Size = new Vector3(2.6, 0.6, 2.6);
-		seat.CFrame = CFrame.lookAt(at, at.add(look));
-		seat.Color = Color3.fromHex(st.key === 'helm' ? '#7a2a22' : '#3a4048');
-		seat.Material = M.Leather;
-		seat.Disabled = true;
-		seat.TopSurface = Enum.SurfaceType.Smooth;
-		seat.Parent = f;
-		const back = at.sub(look.mul(1.5));
-		put(f, back.X, y + 3.1 + lift, back.Z, 2.6, 4, 0.5, seat.Color, { mat: M.Leather, yaw: -st.face + math.pi / 2 });
-		rod(f, at.X, y + 0.5 + lift, at.Z, 0.5, 1, DARK);
-		if (st.key !== 'helm') {
-			const c = at.add(look.mul(3.6));
-			put(f, c.X, y + 1.5, c.Z, 7, 3, 2, '#22262d', { mat: M.Metal });
-			put(f, c.X, y + 4.1, c.Z, 4.4, 2.2, 0.25, '#ff7043', { mat: M.Neon, see: 0.35, ghost: true });
+		for (let i = 0; i < 14; i++) {
+			const x = -HX + 14 + i * ((HULL_L - 28) / 13), z = s * (HZ + 2.1);
+			put(f, x, low + tall / 2, z, 0.5, tall - 6, 0.5, DARK, { mat: M.Metal, ghost: true });
+			if (i % 3 === 1) {
+				put(f, x + 8, low + 13, z, 9, 5, 0.5, DARK, { mat: M.Metal, ghost: true });
+				for (let k = 0; k < 4; k++) put(f, x + 8, low + 11.4 + k * 1.1, z + s * 0.3, 8.2, 0.5, 0.4, PLATE, { mat: M.Metal, ghost: true, turn: CFrame.Angles(s * 0.6, 0, 0) });
+			} else put(f, x + 7 + (i % 2) * 3, low + 10 + (i % 4), z - s * 0.2, 1.4 + (i % 3), 11 - (i % 4), 0.2, RUST, { mat: M.CorrodedMetal, ghost: true, see: 0.35 });
 		}
+		// The roof's edge: floodlights and railing posts.
+		for (let i = -5; i <= 5; i++) {
+			put(f, i * 26, ROOF_Y + 5.2, s * (HZ - 0.4), 0.4, 3.4, 0.4, PLATE, { mat: M.Metal, ghost: true });
+			if (i % 2 === 0) put(f, i * 26, ROOF_Y + 1.6, s * (HZ + 1.2), 4, 2, 1.2, '#fff0cc', { mat: M.Neon, ghost: true });
+		}
+		rod(f, 0, ROOF_Y + 6.8, s * (HZ - 0.4), 0.18, HULL_L - 20, PLATE, 'x', { mat: M.Metal, ghost: true });
+		const n = put(f, HX - 58, floorY(6) + 6, s * (HZ + 2.1), 26, 13, 0.3, DARK, { mat: M.Metal, ghost: true, see: 0.99 });
+		sign(n, '07', '#e8dcc0', s > 0 ? Enum.NormalId.Back : Enum.NormalId.Front);
 	}
-	// The wheel and the throttle.
-	const w = folder('Wheel', f);
-	rod(w, x1 - 11, y + 3, 0, 1.7, 0.35, '#8d5a2b', 'x', { mat: M.Wood });
-	rod(w, x1 - 11.05, y + 3, 0, 1.25, 0.4, '#22262d', 'x');
-	for (let i = 0; i < 4; i++) put(w, x1 - 11.1, y + 3, 0, 0.2, 4.2, 0.22, trim, { mat: M.Metal, turn: CFrame.Angles((i * math.pi) / 4, 0, 0) });
-	rod(f, x1 - 9.6, y + 2.6, 0, 0.3, 3, DARK, 'x');
-	put(f, x1 - 10, y + 3, 3.6, 1.4, 0.5, 0.9, '#22262d');
-	rod(f, x1 - 10, y + 4, 3.6, 0.14, 2, trim, 'y', { mat: M.Metal });
-	const knob = put(f, x1 - 10, y + 5, 3.6, 0.8, 0.8, 0.8, '#d32f2f', { shape: Enum.PartType.Ball });
-	knob.Name = 'Throttle';
-	const l1 = put(f, mx + 8, y + h - 0.2, 0, 14, 0.2, 1, '#ffe0b0', { mat: M.Neon, ghost: true });
-	lamp(l1, '#ffd9a0', 34, 0.7);
-	const l2 = put(f, x0 + 8, y + h - 0.2, 0, 8, 0.2, 1, '#ffe0b0', { mat: M.Neon, ghost: true });
-	lamp(l2, '#ffd9a0', 30, 0.7);
-	// Lift A comes up inside: clear floor in front of its door.
-	const spawn = new Instance('SpawnLocation');
-	spawn.Anchored = true;
-	spawn.Neutral = true;
-	spawn.Transparency = 1;
-	spawn.CanCollide = false;
-	spawn.Size = new Vector3(10, 0.2, 8);
-	spawn.CFrame = CFrame.lookAt(new Vector3(84, y + 0.3, 6), new Vector3(120, y + 0.3, 6));
-	spawn.Duration = 0;
-	spawn.Parent = f;
-	spawn.FindFirstChildOfClass('Decal')?.Destroy();
+	// The prow: seams across the wedge and tow hooks.
+	for (const z of [-54, -27, 0, 27, 54]) rod(f, HX + 25, 5, z, 1.6, 3, DARK, 'x', { mat: M.CorrodedMetal, ghost: true });
+	// Hatches, ducts and lashings on the roof, clear of the guns' cells.
+	for (const s of [-1, 1]) {
+		rod(f, 0, ROOF_Y + 0.6, s * (HZ - 4), 0.6, HULL_L - 60, RUST, 'x', { mat: M.CorrodedMetal, ghost: true });
+		for (let i = -4; i <= 4; i++) put(f, i * 28, ROOF_Y + 0.65, s * (HZ - 4), 1.2, 1.5, 1.8, DARK, { mat: M.Metal, ghost: true });
+	}
 }
 
 export function buildHull(): void {
@@ -233,6 +164,7 @@ export function buildHull(): void {
 	crawlers();
 	outside();
 	roof();
-	cabin();
+	dress();
+	cabin(folder('Cabin'));
 	ship.Parent = Workspace;
 }

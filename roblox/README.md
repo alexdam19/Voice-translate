@@ -25,6 +25,10 @@ With Rojo, `rojo serve` syncs the same tree from `default.project.json`.
 | Helm | W/S lever, A/D steer, X stop, G gate, R overdrive, H horn, F smoke, T sand, C halon, V drill, L lights |
 | On a gun | Mouse to aim, click fire, R reload, Q/E change gun, wheel zoom, Space leave |
 
+Taking the helm swaps your view for a fixed one over the prow, with the ship's console round it and the mouse free: click
+a monitor (or its arrows) for its next page, the tabs to put a big page on the glass, the lever's notches, switches and
+cards. LEAVE or Space gets you out of the seat.
+
 Touch screens get buttons for the helm and the guns. A course set on the map drives her there by herself, out through
 the Mega Hangar's gate and along the roads.
 
@@ -39,8 +43,10 @@ they are built; upgrading the Command Bridge opens the sealed decks and raises e
 - `src/shared/sim` is generated from the browser game's `../src` by `tools/port.mjs`, with the few differences in
   `tools/patches.mjs`. Change the rules of the game there, not here.
 - `src/shared/play`: layout of the Titan, ranks and companions, the wire format.
-- `src/server`: runs the simulation, checks everything players ask for, builds the hull and rooms, saves.
-- `src/client`: the world round the Titan, creatures, guns, screens, panels, controls.
+- `src/server`: runs the simulation, checks everything players ask for, builds the hull (`hull.ts`), cabin
+  (`cabin.ts`) and rooms, saves.
+- `src/client`: the world round the Titan, creatures, guns, screens, panels, controls. `cockpit.ts` is the helm's console and
+  `paint.ts` what it's drawn with.
 - The Titan stays put and the world moves past her, so walking about on board is steady at any speed.
 
 ## Checking it without Studio
@@ -52,4 +58,4 @@ they are built; upgrading the Command Bridge opens the sealed decks and raises e
 
 ## Placeholders
 
-Sounds are a few stock Roblox ones, and everything is built from plain parts: no meshes, textures or animations yet.
+Sounds are a few stock Roblox ones, and everything is built from plain parts: Roblox's own materials, no meshes, image textures or animations yet.

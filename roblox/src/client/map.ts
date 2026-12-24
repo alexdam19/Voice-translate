@@ -103,8 +103,9 @@ export class Tactical {
 			b.Parent = this.f;
 			b.InputBegan.Connect((i) => {
 				if (i.UserInputType !== Enum.UserInputType.MouseButton1 && i.UserInputType !== Enum.UserInputType.Touch) return;
-				const k = span / W;
-				act('course', ship.x + (i.Position.X - this.f.AbsolutePosition.X - W / 2) * k, ship.y + (i.Position.Y - this.f.AbsolutePosition.Y - H / 2) * k);
+				// What's on the screen may be scaled: measure it there.
+				const at = this.f.AbsolutePosition, big = this.f.AbsoluteSize, k = span / big.X;
+				act('course', ship.x + (i.Position.X - at.X - big.X / 2) * k, ship.y + (i.Position.Y - at.Y - big.Y / 2) * k);
 			});
 		}
 	}
@@ -261,7 +262,7 @@ export class World {
 			b.Parent = this.f;
 			b.InputBegan.Connect((i) => {
 				if (i.UserInputType !== Enum.UserInputType.MouseButton1 && i.UserInputType !== Enum.UserInputType.Touch) return;
-				let x = ((i.Position.X - this.f.AbsolutePosition.X) / W) * MAP_SIZE, y = ((i.Position.Y - this.f.AbsolutePosition.Y) / W) * MAP_SIZE;
+				let x = ((i.Position.X - this.f.AbsolutePosition.X) / this.f.AbsoluteSize.X) * MAP_SIZE, y = ((i.Position.Y - this.f.AbsolutePosition.Y) / this.f.AbsoluteSize.Y) * MAP_SIZE;
 				// A click on a town means the town.
 				for (const l of LOCATIONS) if (math.sqrt((l.x - x) ** 2 + (l.y - y) ** 2) < (14 / W) * MAP_SIZE) [x, y] = [l.x, l.y];
 				act('course', x, y);

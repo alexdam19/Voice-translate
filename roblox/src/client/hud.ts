@@ -97,6 +97,7 @@ export function headline(a: string, b: string, color = C.amber): void {
 }
 
 /* ---------------- pick one ---------------- */
+let docked: number | undefined;
 const pickF = box(root, UDim2.fromScale(0.5, 0.42), U(700, 190), C.bg, 0.08);
 pickF.AnchorPoint = new Vector2(0.5, 0.5);
 pickF.Visible = false;
@@ -108,20 +109,33 @@ export interface Offer {
 	title: string;
 	options: { name: string; what: string }[];
 }
+/** The offer on the table, and how it's laid out: big in the middle, or a strip along the foot of the helm's glass. */
+let last: Offer | undefined;
+function lay(): void {
+	const at = docked !== undefined;
+	news.Position = at ? new UDim2(0.5, -230, 0, 196) : new UDim2(0.5, -260, 0.2, 0);
+	news.Size = at ? U(460, 78) : U(520, 96);
+	pickF.AnchorPoint = new Vector2(0.5, at ? 1 : 0.5);
+	pickF.Position = at ? new UDim2(0.5, 0, 1, touch ? -240 : -238) : UDim2.fromScale(0.5, 0.42);
+	pickF.Size = at ? new UDim2(1, touch ? -870 : -(docked! * 2) - 60, 0, touch ? 118 : 96) : U(700, 190);
+}
 export function offer(o?: Offer): void {
+	last = o;
+	lay();
+	const small = docked !== undefined;
 	clearKids(pickF);
 	pickF.Visible = o !== undefined;
 	asked.id = o ? o.id : 0;
 	asked.n = o ? o.options.size() : 0;
 	if (!o) return;
-	const t = label(pickF, o.title, U(0, 8), new UDim2(1, 0, 0, 24), 18, C.amber, true);
+	const t = label(pickF, o.title, U(0, small ? 3 : 8), new UDim2(1, 0, 0, small ? 18 : 24), small ? 13 : 18, C.amber, true);
 	t.TextXAlignment = Enum.TextXAlignment.Center;
 	const w = 1 / o.options.size();
 	o.options.forEach((k, i) => {
-		const b = button(pickF, '', new UDim2(w * i, 10, 0, 40), new UDim2(w, -20, 1, -52), () => act('pick', o.id, i), C.cyan);
-		const n = label(b, `${touch ? '' : `[${i + 6}] `}${k.name}`, U(8, 8), new UDim2(1, -16, 0, 36), 15, C.cyan);
+		const b = button(pickF, '', new UDim2(w * i, small ? 6 : 10, 0, small ? 24 : 40), new UDim2(w, small ? -12 : -20, 1, small ? -30 : -52), () => act('pick', o.id, i), C.cyan);
+		const n = label(b, `${touch ? '' : `[${i + 6}] `}${k.name}`, U(8, small ? 2 : 8), new UDim2(1, -16, 0, small ? 18 : 36), small ? 13 : 15, C.cyan);
 		n.TextWrapped = true;
-		const d = label(b, k.what, U(8, 48), new UDim2(1, -16, 1, -54), 12);
+		const d = label(b, k.what, U(8, small ? 20 : 48), new UDim2(1, -16, 1, small ? -22 : -54), small ? 11 : 12);
 		d.TextWrapped = true;
 		d.TextYAlignment = Enum.TextYAlignment.Top;
 	});
@@ -162,13 +176,23 @@ export function show(s: State): void {
 	}
 	nrg.set(s.energy / math.max(1, s.maxE), '');
 	const r = s.radio;
-	rad.Visible = r !== undefined;
+	rad.Visible = r !== undefined && docked === undefined;
 	if (r) {
 		radN.Text = r.who.upper();
 		radN.TextColor3 = hex(r.color);
 		radE.Color = hex(r.color);
 		radT.Text = r.text;
 	}
+}
+
+/** At the helm the cockpit shows all this instead; only the toasts and big news stay, starting `x` in from the left. */
+/** Whether a page is over the glass: then only the newest word shows, at its foot. */
+export const busy = { on: false };
+export function dock(x?: number): void {
+	docked = x;
+	for (const f of [vit, goal, alarm, rk, cards, keys]) f.Visible = x === undefined;
+	if (x !== undefined) rad.Visible = false;
+	offer(last);
 }
 
 export function tick(dt: number): void {
@@ -179,8 +203,16 @@ export function tick(dt: number): void {
 		toasts.remove(i);
 	}
 	let y = 66;
-	for (const k of toasts) {
-		k.t.Position = touch ? U(14, y) : new UDim2(1, -374, 0, y);
+	const skip = docked !== undefined ? toasts.size() - (busy.on ? 1 : 3) : 0;
+	for (const [i, k] of ipairs(toasts)) {
+		// Three at most over the helm's glass.
+		k.t.Visible = i > skip;
+		if (i <= skip) continue;
+		k.t.TextXAlignment = touch || docked !== undefined ? Enum.TextXAlignment.Left : Enum.TextXAlignment.Right;
+		k.t.ZIndex = 9;
+		k.t.BackgroundColor3 = hex(C.bg);
+		k.t.BackgroundTransparency = docked !== undefined ? 0.35 + k.t.TextTransparency * 0.65 : 1;
+		k.t.Position = docked !== undefined ? (busy.on ? new UDim2(0.5, -180, 1, -222) : U(docked, y)) : touch ? U(14, y) : new UDim2(1, -374, 0, y);
 		k.t.TextTransparency = math.clamp((t - k.at - 5.5) / 1.5, 0, 1);
 		y += math.max(20, k.t.AbsoluteSize.Y) + 3;
 	}
