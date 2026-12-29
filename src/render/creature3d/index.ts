@@ -12,7 +12,7 @@ import { buildRig, type Built, type Rig, type Spec } from './rigs';
  */
 
 const DIRS = 8, FRAMES = 8, WALK = 6;
-const CANVAS = 1024;
+const CANVAS = 2048;
 
 interface Sheet {
   img: HTMLCanvasElement;
@@ -55,21 +55,43 @@ function init(): boolean {
   }
   scene = new THREE.Scene();
   camera = new THREE.Camera();
-  scene.add(new THREE.HemisphereLight('#c4d2e6', '#3a3430', 1.5));
-  sun = new THREE.DirectionalLight('#fff1dc', 2.6);
+  // The low gold sun the whole Crater is lit by, a cool sky against it, and a rim to lift the shape off the sand.
+  scene.add(new THREE.HemisphereLight('#b8c8e4', '#6a4a30', 1.25));
+  sun = new THREE.DirectionalLight('#ffe0b0', 3.4);
   sun.position.set(-4, 10, -4);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(384, 384);
-  sun.shadow.bias = -0.002;
+  sun.shadow.mapSize.set(768, 768);
+  sun.shadow.bias = -0.0015;
+  sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
-  const rim = new THREE.DirectionalLight('#ffd0b0', 0.7);
+  const rim = new THREE.DirectionalLight('#ffb478', 1.1);
   rim.position.set(5, 3, 6);
   scene.add(rim);
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = studio(pm);
+  scene.environmentIntensity = 0.5;
+  pm.dispose();
   ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.45 }));
   ground.receiveShadow = true;
   ground.frustumCulled = false;
   scene.add(ground);
   return true;
+}
+
+/** Something for metal and wet hide to reflect: a gold horizon, a blue zenith, dark ground. */
+export function studio(pm: THREE.PMREMGenerator): THREE.Texture {
+  const s = new THREE.Scene(), g = new THREE.SphereGeometry(20, 24, 16), p = g.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i) / 20, x = p.getX(i) / 20;
+    if (y > 0) c.set('#ffd8a0').lerp(new THREE.Color('#5a86c0'), Math.min(1, y * 1.6)).multiplyScalar(1 + Math.max(0, -x) * (1 - y) * 1.6);
+    else c.set('#8a6a48').lerp(new THREE.Color('#1c1612'), Math.min(1, -y * 2));
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  s.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const t = pm.fromScene(s, 0.02).texture;
+  g.dispose();
+  return t;
 }
 
 // ------------------------------------------------------------------------------------------------ what each enemy is
@@ -83,13 +105,26 @@ function shade(hex: string, k: number): string {
   return `#${c.getHexString()}`;
 }
 
+/** The map's marker colours brought down to something that could grow: still that kind's hue, but hide, not paint. */
+function natural(hex: string): string {
+  const c = new THREE.Color(hex), h = { h: 0, s: 0, l: 0 };
+  c.getHSL(h, THREE.SRGBColorSpace);
+  return `#${c.setHSL(h.h, Math.min(h.s * 0.55, 0.36), Math.max(0.16, Math.min(0.56, h.l)), THREE.SRGBColorSpace).getHexString()}`;
+}
+
+const mixc = (a: string, b: string, k: number): string => `#${new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString()}`;
+
 const specCache = new Map<string, Spec | null>();
-const OUTLINE = new THREE.LineBasicMaterial({ color: '#08090b', transparent: true, opacity: 0.55 });
 
 /** The model an enemy kind is drawn as. */
 export function specFor(kind: string, def: EnemyDef | undefined): Spec | null {
   if (specCache.has(kind)) return specCache.get(kind)!;
   const s = makeSpec(kind, def);
+  if (s && (s.rig === 'quad' || s.rig === 'bug' || s.rig === 'serpent' || s.rig === 'bat' || s.rig === 'dragon' || (s.rig === 'biped' && s.build !== 'normal' && s.armor !== 'chrome'))) {
+    s.body = natural(s.body);
+    s.skin = natural(s.skin);
+    s.dark = natural(s.dark);
+  }
   specCache.set(kind, s);
   return s;
 }
@@ -125,6 +160,8 @@ function makeSpec(kind: string, def: EnemyDef | undefined): Spec | null {
   if (has('devourer', 'world eater')) return set({ rig: 'maw' });
   if (has('the_spire', 'the spire')) return set({ rig: 'crystal', glow: '#e040fb' });
   if (has('pharaoh', 'colossal walker', 'titan_walker')) return set({ rig: 'mech', body: has('pharaoh') ? '#c8a050' : color });
+  // The dead, before anything named for a machine ("Tank" is a brute, not a tank).
+  if (kind === 'z_brute') return set({ zombie: true, build: 'hulk', head: 'human', spikes: true, weapon: 'claws', skin: '#9a8068', body: '#8a6a58', dark: '#3a322c' });
   // Machines.
   if (kind === 'mech' || has('walker mech')) return set({ rig: 'mech' });
   if (has('gunship')) return set({ rig: 'rotor', rotor: 'gunship' });
@@ -149,7 +186,7 @@ function makeSpec(kind: string, def: EnemyDef | undefined): Spec | null {
   // Giants.
   if (has('colossus') && (elem === 'storm' || elem === 'water' || elem === 'sand')) return set({ rig: 'elemental', elem, glow: elem === 'storm' ? '#b8e0ff' : elem === 'water' ? '#60e0f0' : '#ffc860' });
   if (has('behemoth', 'beast', 'terror')) return set({ rig: 'quad', quad: has('crystal') ? 'beast' : 'behemoth', accent: shade(color, -0.2) });
-  if (has('guardian', 'gatekeeper', 'crater guard', 'obsidian', 'ancient') || (has('colossus') && has('stone'))) return set({ build: 'hulk', head: 'stone', armor: 'stone', weapon: 'blade', shield: true, body: has('obsidian') ? '#2a2630' : color, glow: has('obsidian') ? '#ff8a20' : '#60ffd0' });
+  if (has('guardian', 'gatekeeper', 'crater guard', 'obsidian', 'ancient') || (has('colossus') && has('stone'))) return set({ build: 'hulk', head: 'stone', armor: 'stone', weapon: 'blade', shield: true, body: has('obsidian') ? '#2a2630' : mixc(color, '#8a8578', 0.6), glow: has('obsidian') ? '#ff8a20' : '#60ffd0' });
   if (has('troll')) return set({ build: 'knuckle', armor: 'fur', head: 'horned', weapon: 'claws' });
   if (has('bone_golem', 'bone colossus')) return set({ build: 'hulk', head: 'skull', armor: 'stone', body: '#d8ccb0', spikes: true, weapon: 'claws', glow: '#76ff9a' });
   if (has('giant', 'golem', 'brute') && !has('colossus')) return set({ build: kind === 'brute' || has('debris') ? 'knuckle' : 'hulk', head: 'horned', armor: has('debris', 'scrap') ? 'heavy' : 'none', spikes: true, weapon: 'claws', zombie: kind === 'z_brute' });
@@ -157,18 +194,18 @@ function makeSpec(kind: string, def: EnemyDef | undefined): Spec | null {
   // The dead.
   if (fac === 'zombie' || kind.startsWith('z_')) {
     if (kind === 'z_bloater') return set({ zombie: true, build: 'hulk', head: 'human', skin: '#a8b060', body: '#8a8a40' });
-    return set({ zombie: true, build: kind === 'z_runner' ? 'thin' : 'normal', skin: '#8a9a6b', body: kind === 'z_runner' ? '#5a4a3a' : '#4a5060', dark: '#2a2a28' });
+    return set({ zombie: true, build: kind === 'z_runner' ? 'thin' : 'normal', skin: '#a0a883', body: kind === 'z_runner' ? '#8a6a4a' : '#6a7484', dark: '#4a4238' });
   }
   if (has('skeleton', 'skel_')) return set({ bones: true, build: 'thin', weapon: has('archer') ? 'bow' : 'blade', glow: '#76ff9a' });
   if (has('necromancer')) return set({ robe: true, head: 'hood', weapon: 'staff', body: '#3a2a4a', dark: '#1a1020', glow: '#b388ff' });
   // Cyborgs.
   if (kind === 'cy_hound' || has('chrome hound')) return set({ rig: 'quad', quad: 'hound' });
-  if (kind === 'cy_enforcer') return set({ build: 'hulk', armor: 'chrome', head: 'visor', weapon: 'cannon', accent: '#9ab8c8' });
-  if (kind.startsWith('cy_')) return set({ armor: 'chrome', head: 'visor', weapon: kind === 'cy_sniper' ? 'rifle' : 'plasma', build: kind === 'cy_sniper' ? 'thin' : 'normal', accent: '#9ab8c8', skin: '#c8ccd4' });
+  if (kind === 'cy_enforcer') return set({ body: mixc(color, '#5a646e', 0.55), build: 'hulk', armor: 'chrome', head: 'visor', weapon: 'cannon', accent: '#9ab8c8' });
+  if (kind.startsWith('cy_')) return set({ body: mixc(color, '#7a848e', 0.55), armor: 'chrome', head: 'visor', weapon: kind === 'cy_sniper' ? 'rifle' : 'plasma', build: kind === 'cy_sniper' ? 'thin' : 'normal', accent: '#9ab8c8', skin: '#c8ccd4' });
   // People.
   if (arch === 'humanoid' || has('raider', 'scav', 'scout', 'rocketeer', 'burner', 'swimmer')) {
     const head = has('burner') ? 'gasmask' : has('rocketeer') ? 'helmet' : has('scout') ? 'helmet' : kind.length % 2 ? 'mohawk' : 'gasmask';
-    return set({ head, weapon: has('rocketeer') ? 'rocket' : has('burner') ? 'flamer' : 'rifle', armor: 'light', skin: '#c8906a', body: shade(color, -0.2), accent: '#6a5a44' });
+    return set({ head, weapon: has('rocketeer') ? 'rocket' : has('burner') ? 'flamer' : 'rifle', armor: 'light', skin: '#c8906a', body: mixc(color, '#5a4c3a', 0.62), dark: mixc(color, '#2c2822', 0.8), accent: '#6a5a44' });
   }
   // Animals.
   if (has('rat', 'rabbit') || kind === 'bomber') return set({ rig: 'quad', quad: 'rat' });
@@ -234,7 +271,8 @@ function extent(b: Built): { R: number; top: number } {
   for (const [p, a] of [[0, 0], [0.25, 0], [0.5, 0.5], [0.75, 1]]) {
     b.pose(p, a);
     b.root.updateMatrixWorld(true);
-    box.setFromObject(b.root);
+    b.mesh.computeBoundingBox();
+    box.copy(b.mesh.boundingBox!);
     R = Math.max(R, Math.abs(box.min.x), Math.abs(box.max.x), Math.abs(box.min.z), Math.abs(box.max.z));
     top = Math.max(top, box.max.y);
   }
@@ -246,41 +284,57 @@ function extent(b: Built): { R: number; top: number } {
 
 const sheets = new Map<string, Sheet>();
 const models = new Map<string, Built>();
-let bakesLeft = 0;
+let bakesLeft = 0, budget = 7, waiting = false;
 
-function modelFor(kind: string, s: Spec): Built {
+/** A dark edge round the whole figure, drawn as its own back faces swollen a little. */
+const RIM = ((): THREE.MeshBasicMaterial & { w: { value: number } } => {
+  const m = new THREE.MeshBasicMaterial({ color: '#0b0908', side: THREE.BackSide }) as THREE.MeshBasicMaterial & { w: { value: number } };
+  m.w = { value: 0.03 };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uW = m.w;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uW;').replace('#include <begin_vertex>', 'vec3 transformed = position + normal * uW;');
+  };
+  return m;
+})();
+
+const DETAIL: 0 | 1 = navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 500 ? 0 : 1;
+
+/** The model for a kind, or null while it's still being sculpted (`ms`: how long to work on it now). */
+function modelFor(kind: string, s: Spec, ms: number): Built | null {
   let b = models.get(kind);
   if (!b) {
-    b = buildRig(s);
-    const meshes: THREE.Mesh[] = [];
-    b.root.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) {
-        o.castShadow = true;
-        o.frustumCulled = false;
-        meshes.push(o as THREE.Mesh);
-      }
-    });
-    // A dark line along every hard crease, so the shape reads at a few dozen pixels.
-    for (const m of meshes) {
-      if (m.material instanceof THREE.MeshBasicMaterial) continue;
-      const l = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 35), OUTLINE);
-      l.frustumCulled = false;
-      m.add(l);
-    }
+    b = buildRig(s, s.rig === 'biped' || s.rig === 'quad' ? 1 : DETAIL);
     models.set(kind, b);
+  }
+  if (!b.sculpt.ready) {
+    if (ms <= 0 || !b.grow(ms)) return null;
+    const o = new THREE.SkinnedMesh(b.mesh.geometry, RIM);
+    o.bind(b.mesh.skeleton, b.mesh.bindMatrix);
+    o.frustumCulled = false;
+    b.root.add(o);
   }
   return b;
 }
 
+/** Kinds likely to turn up soon, sculpted in the gaps between frames. */
+const queue: string[] = [];
+export function expectCreatures(kinds: readonly string[], defs: Record<string, EnemyDef>): void {
+  for (const k of kinds) if (!models.has(k) && !queue.includes(k) && specFor(k, defs[k])) queue.push(k);
+}
+
 function bake(kind: string, s: Spec, upxWant: number): Sheet | null {
   if (!init() || !renderer) return null;
-  const b = modelFor(kind, s);
-  const { R, top } = extent(b);
+  const b = modelFor(kind, s, budget);
+  if (!b) return null;
+  let ext = extents.get(kind);
+  if (!ext) extents.set(kind, (ext = extent(b)));
+  const { R, top } = ext;
   const Hc = 2 * R + SHIP_LEAN * top;
   // Cells must fit eight across the canvas.
   const upx = Math.max(4, Math.min(upxWant, Math.floor(CANVAS / DIRS / Hc), Math.floor(CANVAS / FRAMES / (2 * R))));
   const cw = Math.ceil(2 * R * upx), ch = Math.ceil(Hc * upx);
   lens(R, top);
+  RIM.w.value = 0.9 / upx;
   ground.visible = !s.float && s.rig !== 'bat' && s.rig !== 'dragon' && s.rig !== 'rotor' && s.rig !== 'wraith' && s.rig !== 'brain';
   scene.add(b.root);
   renderer.setScissorTest(true);
@@ -310,9 +364,18 @@ function bake(kind: string, s: Spec, upxWant: number): Sheet | null {
 /** Starts a frame's drawing: a few sheets may be baked per frame (the rest wait their turn with the old art). */
 export function beginCreatures3D(): void {
   bakesLeft = (window as unknown as { __bakes?: number }).__bakes ?? 1;
+  budget = bakesLeft > 1 ? 1e9 : 7;
+  // Nothing on screen waiting for a model? Get on with the next one expected.
+  if (!waiting && queue.length) {
+    const k = queue[0], s = specCache.get(k);
+    if (!s || modelFor(k, s, 4)) queue.shift();
+  }
+  waiting = false;
 }
 
-const UPX = [8, 12, 18, 26, 38, 56];
+const UPX = [8, 12, 18, 26, 38, 56, 84, 120];
+/** Pixels of sheet kept at most (four bytes each). */
+const KEEP = DETAIL ? 48e6 : 20e6;
 
 function sheetFor(kind: string, s: Spec, upx: number): Sheet | null {
   const want = UPX.find((u) => u >= upx * 0.9) ?? UPX[UPX.length - 1];
@@ -331,13 +394,21 @@ function sheetFor(kind: string, s: Spec, upx: number): Sheet | null {
     }
     return null;
   }
-  bakesLeft--;
   const sh = bake(kind, s, want);
+  if (!sh) waiting = true;
+  // (One model's sculpting or one sheet a frame, not both.)
+  bakesLeft--;
   if (sh) {
     // One size per kind, and only so many kinds kept (the least lately drawn go first).
     for (const u of UPX) sheets.delete(`${kind}|${u}`);
     sheets.set(key, sh);
-    if (sheets.size > 48) sheets.delete(sheets.keys().next().value!);
+    let px = 0;
+    for (const q of sheets.values()) px += q.img.width * q.img.height;
+    for (const [k, q] of sheets) {
+      if (px <= KEEP || q === sh) break;
+      px -= q.img.width * q.img.height;
+      sheets.delete(k);
+    }
   }
   return sh;
 }
@@ -379,17 +450,19 @@ export function drawCreature3D(c: CanvasRenderingContext2D, e: Enemy, def: Enemy
 /** A giant or a boss, posed for this very frame. */
 function drawLive(c: CanvasRenderingContext2D, kind: string, s: Spec, sx: number, sy: number, upx: number, a: number, phase: number, atk: number, flash: boolean): boolean {
   if (!init() || !renderer) return false;
-  const b = modelFor(kind, s);
-  let ext = extents.get(kind);
-  if (!ext) {
-    ext = extent(b);
-    extents.set(kind, ext);
+  const b = modelFor(kind, s, budget * 1.5);
+  if (!b) {
+    waiting = true;
+    return false;
   }
+  let ext = extents.get(kind);
+  if (!ext) extents.set(kind, (ext = extent(b)));
   const { R, top } = ext;
   const Hc = 2 * R + SHIP_LEAN * top;
   const u = Math.min(upx, CANVAS / Hc, CANVAS / (2 * R));
   const cw = Math.ceil(2 * R * u), ch = Math.ceil(Hc * u);
   lens(R, top);
+  RIM.w.value = 1.1 / u;
   ground.visible = !(s.rig === 'bat' || s.rig === 'dragon' || s.rig === 'rotor' || s.rig === 'wraith' || s.rig === 'brain');
   b.pose(phase, atk);
   b.root.rotation.y = -a;

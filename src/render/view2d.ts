@@ -1,14 +1,14 @@
 import { COMPOUND, FORWARD } from '../shared/compound';
 import { drawTitan3D, ship3DActive, SHIP_LEAN, shipRoofAt } from './ship3d';
 import { nozzleW } from './ship3d/model';
-import { beginCreatures3D, drawCreature3D } from './creature3d';
+import { beginCreatures3D, expectCreatures, drawCreature3D } from './creature3d';
 import { FRIENDLY } from './creature3d/friendly';
 import { drawSwarm, swarmGlow, swarmShape } from './px/swarm';
 import { drawCompoundGround, drawCompoundOverhead, drawCompoundPeople, drawCompoundTags, type CompoundView } from './px/compound2d';
 import { CHEST_INFO } from '../game/chests';
 import { MODULES, TITAN_DECK_INFO, TITAN_LIFTS, TITAN_SPINE } from '../game/defs';
 import type { Enemy } from '../game/entities';
-import { ENEMIES } from '../game/enemyDefs';
+import { ENEMIES, ZONE_ROSTER } from '../game/enemyDefs';
 import type { FxEvent, Game } from '../game/game';
 import { SITE_RADIUS } from '../game/systems/world';
 import { STORMS } from '../game/systems/weather';
@@ -369,8 +369,15 @@ export class View2D {
       const x = v.getContext('2d')!;
       const g = x.createRadialGradient(this.rw / 2, this.rh / 2, Math.min(this.rw, this.rh) * 0.35, this.rw / 2, this.rh / 2, Math.hypot(this.rw, this.rh) * 0.6);
       g.addColorStop(0, 'rgba(0,0,0,0)');
-      g.addColorStop(1, 'rgba(0,0,0,0.45)');
+      g.addColorStop(1, 'rgba(14,6,16,0.5)');
       x.fillStyle = g;
+      x.fillRect(0, 0, this.rw, this.rh);
+      // Golden hour: the low sun's haze from the north-west, blue dusk gathering opposite.
+      const s = x.createLinearGradient(0, 0, this.rw, this.rh);
+      s.addColorStop(0, 'rgba(255,176,84,0.17)');
+      s.addColorStop(0.45, 'rgba(255,150,80,0.05)');
+      s.addColorStop(1, 'rgba(40,30,86,0.16)');
+      x.fillStyle = s;
       x.fillRect(0, 0, this.rw, this.rh);
       this.vignette = v;
     }
@@ -1023,6 +1030,8 @@ export class View2D {
     if (this.headT <= 0) {
       this.headT = 300;
       const live = new Set(g.enemies.map((e) => e.id));
+      // Get the models of whoever lives round here ready before they show up.
+      if (g.mode === 'world') expectCreatures(['rat', 'z_walker', 'z_runner', 'swarmer', 'raider', ...(ZONE_ROSTER[g.map.zoneAt(p.x, p.y)] ?? [])], ENEMIES);
       for (const id of this.heading.keys()) if (!live.has(id) && id < 1e9) this.heading.delete(id);
     }
     for (const e of g.enemies) {
@@ -1040,18 +1049,11 @@ export class View2D {
       const arch = archFor(e.kind, def?.arch);
       // Drawn larger than life (the swarm's fodder small and quick), never too small to read.
       const fodder = !e.elite && !e.titan && !e.boss && (def?.loot === 'swarm' || e.horde);
-      const real = e.r * 2 * ppm * (fodder ? 1.6 : arch === 'worm' || arch === 'dragon' ? 2 : 1.8);
-      const min = e.boss ? 64 : e.titan ? 48 : e.elite ? 40 : fodder ? 8 : 30;
+      const real = e.r * 2 * ppm * (fodder ? 1.9 : arch === 'worm' || arch === 'dragon' ? 2 : 1.8);
+      const min = e.boss ? 64 : e.titan ? 48 : e.elite ? 40 : fodder ? 22 : 30;
       const size = Math.max(min, real);
       const toP = Math.atan2(p.y - e.y, p.x - e.x);
       const a = this.headingOf(e.id, e.x, e.y, toP) + this.th;
-      // The swarm: a crisp little silhouette each, hundreds of them cheaply.
-      if (fodder && !e.flying && size < 30) {
-        let lift = visZ(e.z) * ppm * ZK;
-        if (e.latch && e.latch.tank === p.id) lift += shipRoofAt(p, e.latch.lx, e.latch.lz) * SHIP_LEAN * ppm;
-        drawSwarm(c, swarmShape(e.kind, def?.arch), def?.color ?? '#9e9e9e', swarmGlow(def?.faction), this.bx(e.x, e.y), this.by(e.x, e.y) - lift, size, a, (e.anim ?? 0) * 1.6, e.hitFlash > 0);
-        continue;
-      }
       // A 3D model where there is one: baked sheets for the crowds, live for giants and bosses.
       {
         const atkO = (e.atkT ?? 9) < 0.5 ? Math.sin((Math.PI * (e.atkT ?? 9)) / 0.5) * size * 0.18 : 0;
@@ -1074,6 +1076,13 @@ export class View2D {
           if (e.aim) this.drawAimLine(e);
           continue;
         }
+      }
+      // While a model is still being sculpted, the swarm are little silhouettes.
+      if (fodder && !e.flying && size < 30) {
+        let lift = visZ(e.z) * ppm * ZK;
+        if (e.latch && e.latch.tank === p.id) lift += shipRoofAt(p, e.latch.lx, e.latch.lz) * SHIP_LEAN * ppm;
+        drawSwarm(c, swarmShape(e.kind, def?.arch), def?.color ?? '#9e9e9e', swarmGlow(def?.faction), this.bx(e.x, e.y), this.by(e.x, e.y) - lift, size, a, (e.anim ?? 0) * 1.6, e.hitFlash > 0);
+        continue;
       }
       // People (the dead, raiders, cultists, cyborgs) are painted figures.
       const foe = !e.titan && !e.boss ? foeFor(e, def, arch) : null;

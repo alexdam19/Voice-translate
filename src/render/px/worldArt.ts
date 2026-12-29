@@ -180,15 +180,15 @@ function castShadow(img: HTMLImageElement, sx: number, sy: number, w: number, h:
   sc.drawImage(img, sx, sy, w, h, 0, 0, w, h);
   const d = sc.getImageData(0, 0, w, h).data;
   const out = document.createElement('canvas');
-  out.width = w + Math.ceil(ay * 0.85) + 3;
-  out.height = Math.max(h, ay + Math.ceil(ay * 0.5)) + 3;
+  out.width = w + Math.ceil(ay * 1.4) + 4;
+  out.height = Math.max(h, ay + Math.ceil(ay * 0.85)) + 4;
   const oc = out.getContext('2d')!;
   oc.fillStyle = '#000';
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       if (d[(y * w + x) * 4 + 3] < 128) continue;
       const z = ay - y;
-      if (z > 0) oc.fillRect(Math.round(x + 1 + z * 0.8), Math.round(ay + 1 + z * 0.45), 2, 2);
+      if (z > 0) oc.fillRect(Math.round(x + 1 + z * 1.35), Math.round(ay + 1 + z * 0.8), 3, 2);
       else oc.fillRect(x + 1, y + 1, 1, 1);
     }
   }

@@ -162,7 +162,7 @@ describe('buildings', () => {
     };
     let reg = g.gen.regions.find((r) => r.kind === 'town' && roadThrough(r));
     for (let k = 0; k < 400 && !reg; k++) {
-      g.gen.focus(MAP_SIZE * (0.15 + 0.7 * ((k * 0.618) % 1)), MAP_SIZE * (0.15 + 0.7 * ((k * 0.382) % 1)));
+      g.gen.focus(MAP_SIZE * (0.15 + 0.7 * ((k * 0.7549) % 1)), MAP_SIZE * (0.15 + 0.7 * ((k * 0.5698) % 1)));
       reg = g.gen.regions.find((r) => r.kind === 'town' && roadThrough(r));
     }
     if (!reg) throw new Error('no town found');

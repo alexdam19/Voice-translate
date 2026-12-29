@@ -1,6 +1,7 @@
 import { CH, OBS, OBS_COLOR, TER, TERRAIN, ZONE, type GameMap, type MapChunk, type Prop } from '../../shared/map';
 import { hash2, rgb, type RGB } from './pixels';
 import { paintBuildings } from './buildingArt';
+import { duneHeight, DUNES, groundTexture, TEX_MASK, TEX_N } from './groundTex';
 import { GROUND, loadWorldArt, NATURE, PROPS, propShare, type AtlasSprite } from './worldArt';
 
 /**
@@ -20,6 +21,7 @@ export const BLOCK = 128;
 const PAD = 16;
 const W = BLOCK + PAD + 2;
 const CPB = BLOCK / CH;
+const DP = 34, DW = BLOCK + DP + 2;
 
 interface Block {
   lod: (HTMLCanvasElement | null)[];
@@ -99,7 +101,10 @@ const onPavement = (t: number): boolean => t === TER.ROAD || t === TER.METAL || 
 function propSpriteName(pr: Prop, t: number): string {
   let name = `${pr.kind}${pr.v & 3}`;
   if (!PROPS.has(name)) name = `${pr.kind}0`;
-  if (!PROPS.has(name) || hash2(Math.floor(pr.x * 8), Math.floor(pr.y * 8), 97) >= propShare(name)) return '';
+  if (!PROPS.has(name)) return '';
+  // Wreckage lies in fields with clean ground between, not scattered evenly over the world.
+  const field = Math.max(0, vnoise(pr.x, pr.y, 74, 301) - 0.66) * 4.5 + 0.035;
+  if (hash2(Math.floor(pr.x * 8), Math.floor(pr.y * 8), 97) >= propShare(name) * field) return '';
   if ((t === TER.SNOW || t === TER.ICE) && PROPS.has(`${name}s`)) return `${name}s`;
   return name;
 }
@@ -129,21 +134,15 @@ const BOULDER_SHARE = 0.2;
  * under them, colour ones are pasted.
  */
 export const DETAILS: Partial<Record<number, [string, number][]>> = {
-  [TER.GRASS]: [['t_tuft', 0.07], ['c_flower', 0.008]],
-  [TER.DIRT]: [['t_pebble', 0.025], ['t_crack', 0.01], ['c_weed', 0.015], ['t_tuft', 0.012]],
-  [TER.RUST]: [['t_pebble', 0.025], ['t_crack', 0.014]],
-  [TER.CAMP]: [['t_pebble', 0.02], ['t_rubble', 0.008]],
-  [TER.SAND]: [['t_ripple', 0.008], ['t_pebble', 0.008], ['c_weed', 0.005], ['c_bonebit', 0.002]],
-  [TER.DUNE]: [['t_ripple', 0.01], ['c_bonebit', 0.0015]],
-  [TER.SNOW]: [['t_drift', 0.01], ['t_pebble', 0.003]],
-  [TER.ICE]: [['t_crack', 0.015]],
-  [TER.ASH]: [['c_ember', 0.008], ['t_pebble', 0.015], ['t_scorch', 0.002], ['c_bonebit', 0.003]],
-  [TER.BASALT]: [['t_pebble', 0.04], ['t_crack', 0.008]],
-  [TER.CRATER]: [['t_scorch', 0.003], ['t_pebble', 0.025], ['t_rubble', 0.005]],
-  [TER.MUD]: [['t_puddle', 0.012], ['t_tuft', 0.008]],
-  [TER.ROAD]: [['t_crack', 0.015], ['t_oil', 0.003], ['t_rubble', 0.004]],
-  [TER.CONCRETE]: [['t_crack', 0.015], ['t_rubble', 0.008]],
-  [TER.GLASS]: [['c_shard', 0.03]],
+  [TER.GRASS]: [['c_flower', 0.006]],
+  [TER.DIRT]: [['c_weed', 0.006]],
+  [TER.SAND]: [['c_weed', 0.0016], ['c_bonebit', 0.0006]],
+  [TER.DUNE]: [['c_bonebit', 0.0004]],
+  [TER.ASH]: [['c_ember', 0.006], ['t_scorch', 0.001], ['c_bonebit', 0.001]],
+  [TER.CRATER]: [['t_scorch', 0.002]],
+  [TER.MUD]: [['t_puddle', 0.01]],
+  [TER.ROAD]: [['t_oil', 0.002]],
+  [TER.GLASS]: [['c_shard', 0.02]],
 };
 const DETAIL_MAX = 0.08;
 
@@ -221,6 +220,8 @@ export class Terrain2D {
   private oh = new Uint8Array(W * W);
   private zn = new Uint8Array(W * W);
   private hgt = new Float32Array(W * W);
+  /** The dunes over the block, read further up-sun (their shadows are long). */
+  private dune = new Float32Array(DW * DW);
   private img: ImageData | null = null;
   /** Blocks built this frame (building is spread over frames). */
   private built = 0;
@@ -385,7 +386,6 @@ export class Terrain2D {
     const ctx = out.getContext('2d')!;
     ctx.putImageData(img, 0, 0);
     paintBuildings(ctx, this.map, bx * BLOCK, by * BLOCK, BLOCK, f);
-    this.stampDebris(ctx, bx, by, f);
     this.stampSprites(ctx, bx, by, f);
     return out;
   }
@@ -403,7 +403,11 @@ export class Terrain2D {
         const r0 = px[i];
         const j = (ty + 1) * B2 + tx + 1;
         const t = tb[j], o = ob[j];
-        const amp = o ? 0.16 : GRAIN[t] ?? 0.1;
+        const tex = o ? null : groundTexture(t);
+        const amp = o ? 0.16 : tex ? 0.03 : GRAIN[t] ?? 0.1;
+        // Two lays of the texture, one turned and stretched, mixed patch by patch so it never repeats to the eye.
+        const mix = tex ? Math.max(0, Math.min(1, (vnoise(bx * BLOCK + tx, by * BLOCK + ty, 23, 401) - 0.35) * 3.3)) : 0;
+        const ts = 4 / f;
         const nb = (dx: number, dy: number): number => {
           const x = tx + dx, y = ty + dy;
           return x < 0 || y < 0 || x >= BLOCK || y >= BLOCK ? i : (y * BLOCK + x) * 4;
@@ -447,15 +451,18 @@ export class Terrain2D {
               if (sx === 0 && !oL) k *= 1.1;
               else if (sx === f - 1 && !oR) k *= 0.84;
               k *= 0.92 + 0.16 * hash2(gx >> 1, gy >> 1, 5);
-            } else if (t === TER.DUNE || t === TER.SAND) k += Math.sin(gx * 0.45 + gy * 0.18 + Math.sin(gy * 0.02) * 3) * 0.045;
-            else if (t === TER.GRASS && hh > 0.84) k *= 0.7;
-            else if (t === TER.WATER && hh > 0.985) k += 0.35;
-            else if (t === TER.SNOW && hh > 0.992) k += 0.2;
-            else if ((t === TER.DIRT || t === TER.RUST || t === TER.ASH) && hh > 0.97) k *= 0.75;
+            } else if (t === TER.WATER && hh > 0.985) k += 0.35;
+            if (tex) {
+              const ux2 = gx * ts, uy2 = gy * ts;
+              const a = tex[(uy2 & TEX_MASK) * TEX_N + (ux2 & TEX_MASK)], b2 = tex[(((uy2 * 0.83 - ux2 * 0.21) | 0) & TEX_MASK) * TEX_N + (((ux2 * 0.83 + uy2 * 0.21) | 0) & TEX_MASK)];
+              k *= (a * (1 - mix) + b2 * mix) / 128;
+            }
+            // Gold where the light catches, cool where it doesn't.
+            const wk = k - 1;
             const q = ((ty * f + sy) * S + tx * f + sx) * 4;
-            d[q] = r * k;
+            d[q] = r * (k + wk * 0.12);
             d[q + 1] = gg * k;
-            d[q + 2] = bb * k;
+            d[q + 2] = bb * (k - wk * 0.22);
             d[q + 3] = 255;
           }
         }
@@ -639,7 +646,7 @@ export class Terrain2D {
     };
     // The biggest prop reaches about 12 m either way at 4 pixels a metre (twice that at 2).
     if (PROPS.ready) {
-      const M = Math.ceil(48 / f) + 2;
+      const M = Math.ceil(80 / f) + 2;
       for (let cy = Math.floor((y0 - M) / CH); cy <= Math.floor((y0 + BLOCK + M) / CH); cy++) {
         for (let cx = Math.floor((x0 - M) / CH); cx <= Math.floor((x0 + BLOCK + M) / CH); cx++) {
           if (!this.map.inside(cx * CH, cy * CH)) continue;
@@ -656,7 +663,7 @@ export class Terrain2D {
     }
     if (NATURE.ready) {
       // Trees: in every 4 m cell of the wood, the tile with the lowest hash carries a crown.
-      const M = 16, C = 4;
+      const M = 24, C = 4;
       const m = this.map;
       for (let gy = Math.floor((y0 - M) / C); gy <= Math.floor((y0 + BLOCK + M) / C); gy++) {
         for (let gx = Math.floor((x0 - M) / C); gx <= Math.floor((x0 + BLOCK + M) / C); gx++) {
@@ -687,7 +694,7 @@ export class Terrain2D {
     }
     if (!list.length) return;
     list.sort((a, b) => a.py - b.py || a.px - b.px);
-    x.globalAlpha = 0.32;
+    x.globalAlpha = 0.4;
     for (const { px, py, s } of list) if (s.shadow) x.drawImage(s.shadow, px - s.ax, py - s.ay);
     x.globalAlpha = 1;
     for (const { px, py, s } of list) x.drawImage(s.sheet, s.sx, s.sy, s.w, s.h, px - s.ax, py - s.ay, s.w, s.h);
@@ -699,6 +706,7 @@ export class Terrain2D {
     if (!this.img) this.img = new ImageData(BLOCK, BLOCK);
     const d = this.img.data;
     const { ter, obs, oh, hgt } = this;
+    for (let y = 0; y < DW; y++) for (let x = 0; x < DW; x++) this.dune[y * DW + x] = duneHeight(x0 - DP + x, y0 - DP + y, vnoise);
     for (let y = 0; y < BLOCK; y++) {
       for (let x = 0; x < BLOCK; x++) {
         const i = (y + PAD) * W + x + PAD;
@@ -779,11 +787,21 @@ export class Terrain2D {
           const relief = RELIEF[t] ?? 0;
           if (relief) {
             // Slopes facing the sun lit, the far sides in shade; hollows a touch darker than the crests.
-            const s = (hgt[i + W + 1] - hgt[i - W - 1]) * relief * 0.62;
-            const k = (1 + Math.max(-0.34, Math.min(0.34, s))) * (0.94 + Math.min(1, hgt[i] / 11) * 0.12);
-            r *= k;
-            g *= k;
-            b *= k;
+            const sl = (hgt[i + W + 1] - hgt[i - W - 1]) * relief * 0.55;
+            const dk = DUNES[t] ?? 0, D = this.dune, q = (y + DP) * DW + x + DP;
+            let lit = sl, dark = 0;
+            if (dk) {
+              lit += (D[q + DW + 1] - D[q - DW - 1]) * 0.44 * dk;
+              // In the long shadow of the crest up-sun of here, softer the further it falls.
+              for (let s = 2; s < DP; s += 2) dark = Math.max(dark, (D[q - s * (DW + 1)] - D[q] - s * 0.2) / (0.35 + s * 0.05));
+              dark = Math.min(1, dark) * Math.min(1, dk * 1.4);
+            }
+            lit = Math.max(-0.46, Math.min(0.42, lit));
+            const k = (1 + lit) * (0.94 + Math.min(1, hgt[i] / 11) * 0.12) * (1 - dark * 0.36) * 0.87;
+            const cool = Math.min(1, dark + Math.max(0, -lit) * 1.3), gold = Math.max(0, lit);
+            r *= k * (1.05 + gold * 0.1 - cool * 0.12);
+            g *= k * (0.95 + gold * 0.02 - cool * 0.03);
+            b *= k * (1.02 - gold * 0.2 + cool * 0.42);
           }
           // Edges between different ground (road verges, field borders), and shorelines.
           const tn = ter[i - W], tw = ter[i - 1], ts = ter[i + W], te = ter[i + 1];
@@ -801,7 +819,7 @@ export class Terrain2D {
           let shade = 1;
           for (let s = 1; s < PAD - 1 && !flat; s++) {
             const j = i - s * W - Math.round(s * 0.8);
-            if (obs[j] && oh[j] * 0.5 * 0.55 >= s) {
+            if (obs[j] && oh[j] * 0.5 * 1.1 >= s) {
               shade = 0.6;
               break;
             }
@@ -814,12 +832,9 @@ export class Terrain2D {
         this.put(d, x, y, r, g, b);
       }
     }
-    // Debris props are baked in for every view; the sprite props only as dots in the far view (up close the
-    // high-resolution blocks stamp their sprites over clean ground).
-    // (The high-resolution copies start from the ground without them and paint the debris crisp themselves.)
+    // The far view carries the props as dots; up close the high-resolution blocks stamp their sprites on clean ground.
     const ground = new Uint8ClampedArray(d);
-    this.drawProps(d, bx, by, x0, y0, false);
-    this.drawProps(d, bx, by, x0, y0, true);
+    this.drawProps(d, bx, by, x0, y0);
     const out = document.createElement('canvas');
     out.width = BLOCK;
     out.height = BLOCK;
@@ -837,15 +852,12 @@ export class Terrain2D {
     return { canvas: out, px: ground, tb, ob };
   }
 
-  /** Writes a pixel with a little extra saturation and contrast (the wasteland should pop, not wash out). */
+  /** Writes a pixel a touch drier than its base colour (the light does the rest). */
   private put(d: Uint8ClampedArray, x: number, y: number, r: number, g: number, b: number): void {
     const l = r * 0.3 + g * 0.59 + b * 0.11;
-    r = l + (r - l) * 1.18;
-    g = l + (g - l) * 1.18;
-    b = l + (b - l) * 1.18;
-    r = (r - 128) * 1.06 + 128;
-    g = (g - 128) * 1.06 + 128;
-    b = (b - 128) * 1.06 + 128;
+    r = l + (r - l) * 0.96;
+    g = l + (g - l) * 0.96;
+    b = l + (b - l) * 0.96;
     const p = (y * BLOCK + x) * 4;
     d[p] = r;
     d[p + 1] = g;
@@ -857,16 +869,12 @@ export class Terrain2D {
   private groundColour(t: number, tx: number, ty: number, n: number): [number, number, number] {
     const c = TER_RGB[t] ?? TER_RGB[0];
     const patch = vnoise(tx, ty, 9, 3) - 0.5;
-    let k = 1 + (n - 0.5) * 0.12 + patch * 0.14;
+    let k = 1 + (n - 0.5) * 0.04 + patch * 0.16 + (vnoise(tx, ty, 52, 5) - 0.5) * 0.2;
     let r = c[0], g = c[1], b = c[2];
     switch (t) {
       case TER.DUNE:
-        k += Math.sin(tx * 0.55 + ty * 0.22 + Math.sin(ty * 0.05) * 2) * 0.08;
         break;
       case TER.SAND:
-        k += Math.sin(tx * 0.3 + ty * 0.12 + patch * 4) * 0.04;
-        if (n > 0.985) k -= 0.3;
-        else if (n < 0.02) k += 0.18;
         break;
       case TER.GRASS: {
         // Three greens, tufts and the odd flower.
@@ -880,20 +888,14 @@ export class Terrain2D {
         b -= m * 8;
         if (n > 0.93) k -= 0.22;
         else if (n > 0.9) k += 0.2;
-        if (n < 0.006) return hash2(tx, ty, 9) > 0.5 ? [240, 220, 90] : [235, 235, 240];
-        break;
+                break;
       }
       case TER.DIRT:
       case TER.RUST:
       case TER.CAMP:
-        if (n > 0.97) k -= 0.28;
-        else if (n < 0.03) k += 0.2;
-        // Cracks.
-        if (Math.abs(vnoise(tx, ty, 13, 17) - 0.5) < 0.012) k -= 0.25;
         break;
       case TER.ASH:
         if (n > 0.992) return [255, 120, 40];
-        if (n > 0.95) k -= 0.2;
         break;
       case TER.SNOW:
         k += n > 0.97 ? 0.12 : n < 0.05 ? -0.06 : 0;
@@ -932,8 +934,6 @@ export class Terrain2D {
         k += Math.sin(tx * 0.7 + ty * 0.2) * 0.06;
         break;
       case TER.CRATER:
-        if (n > 0.95) k -= 0.25;
-        else if (n < 0.04) k += 0.2;
         break;
       case TER.MUD:
         if (vnoise(tx, ty, 6, 41) > 0.7) {
@@ -958,121 +958,8 @@ export class Terrain2D {
     return [r * k, g * k, b * k];
   }
 
-  /** Props as a few shaded pixels each, with a shadow: the debris ones, or (far view) the ones with sprites. */
-  /**
-   * The debris without a sprite (barrels, crates, bones, pipes, wrecked cars, cacti, stumps...) painted crisp on a
-   * high-resolution block: a shadow to the south-east, a dark outline, the body lit on its north-west edges and
-   * shaded on the far ones, and a detail for what it is.
-   */
-  private stampDebris(x: CanvasRenderingContext2D, bx: number, by: number, f: number): void {
-    const x0 = bx * BLOCK, y0 = by * BLOCK;
-    const R = (a: number, b: number, w: number, h: number, c: string): void => {
-      x.fillStyle = c;
-      x.fillRect(Math.round(a), Math.round(b), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
-    };
-    const hex = (c: RGB, k = 1): string => `rgb(${Math.min(255, c[0] * k) | 0},${Math.min(255, c[1] * k) | 0},${Math.min(255, c[2] * k) | 0})`;
-    for (let cy = -1; cy <= CPB; cy++) {
-      for (let cx = -1; cx <= CPB; cx++) {
-        const c = this.map.peek(bx * CPB + cx, by * CPB + cy);
-        if (!c) continue;
-        for (const pr of c.props) {
-          if (pr.gone) continue;
-          const p = PROP[pr.kind];
-          if (!p) continue;
-          const t = terUnder(c, pr);
-          if (onPavement(t) || propSpriteName(pr, t)) continue;
-          const s = Math.max(1, Math.round(pr.s));
-          const w = p.w * s * f, h = p.h * s * f;
-          const px = (pr.x - x0) * f - w / 2, py = (pr.y - y0) * f - h / 2;
-          if (px > BLOCK * f || py > BLOCK * f || px + w < 0 || py + h < 0) continue;
-          const o = Math.max(1, Math.round(f / 3));
-          x.globalAlpha = 0.35;
-          R(px + o * 2, py + o * 2, w, h, '#000');
-          x.globalAlpha = 1;
-          const round = pr.kind === 'barrel' || pr.kind === 'skull' || pr.kind === 'mushroom';
-          if (round) {
-            const cxp = px + w / 2, cyp = py + h / 2, rr = Math.max(w, h) / 2;
-            x.fillStyle = '#0c0a08';
-            x.beginPath();
-            x.arc(cxp, cyp, rr + o * 0.7, 0, Math.PI * 2);
-            x.fill();
-            x.fillStyle = hex(p.c);
-            x.beginPath();
-            x.arc(cxp, cyp, rr, 0, Math.PI * 2);
-            x.fill();
-            x.fillStyle = hex(p.hi);
-            x.beginPath();
-            x.arc(cxp - rr * 0.3, cyp - rr * 0.3, rr * 0.45, 0, Math.PI * 2);
-            x.fill();
-            if (pr.kind === 'barrel') {
-              x.strokeStyle = hex(p.c, 0.6);
-              x.lineWidth = Math.max(1, o * 0.6);
-              x.beginPath();
-              x.arc(cxp, cyp, rr * 0.65, 0, Math.PI * 2);
-              x.stroke();
-            } else if (pr.kind === 'skull') {
-              R(cxp - rr * 0.45, cyp - rr * 0.1, rr * 0.3, rr * 0.3, '#1a1612');
-              R(cxp + rr * 0.15, cyp - rr * 0.1, rr * 0.3, rr * 0.3, '#1a1612');
-            }
-            continue;
-          }
-          R(px - o, py - o, w + o * 2, h + o * 2, '#0c0a08');
-          R(px, py, w, h, hex(p.c));
-          R(px, py, w, o, hex(p.hi));
-          R(px, py, o, h, hex(p.hi, 0.92));
-          R(px, py + h - o, w, o, hex(p.c, 0.62));
-          R(px + w - o, py, o, h, hex(p.c, 0.75));
-          switch (pr.kind) {
-            case 'crate':
-              R(px + w / 2 - o / 2, py + o, o, h - o * 2, hex(p.c, 0.65));
-              R(px + o, py + h / 2 - o / 2, w - o * 2, o, hex(p.c, 0.65));
-              break;
-            case 'wreckcar':
-              R(px + w * 0.3, py + o, w * 0.3, h - o * 2, '#2a3440');
-              R(px + w * 0.32, py + o * 1.5, w * 0.1, h * 0.25, '#6a8aa0');
-              R(px + w * 0.75, py + o, o, h - o * 2, hex(p.c, 0.6));
-              for (const wx of [px + w * 0.15, px + w * 0.8]) {
-                R(wx, py - o, w * 0.12, o * 1.5, '#141414');
-                R(wx, py + h - o * 0.5, w * 0.12, o * 1.5, '#141414');
-              }
-              break;
-            case 'pipe':
-              R(px + w - o * 2, py - o * 0.5, o * 2, h + o, hex(p.c, 0.8));
-              R(px, py + h / 2 - o / 2, w, Math.max(1, o * 0.6), hex(p.c, 0.7));
-              break;
-            case 'bones':
-              R(px - o, py - o * 0.5, o * 2, h + o, hex(p.hi));
-              R(px + w - o, py - o * 0.5, o * 2, h + o, hex(p.hi));
-              break;
-            case 'cactus':
-              R(px - w * 0.6, py + h * 0.35, w * 0.6, o, hex(p.c));
-              R(px - w * 0.6, py + h * 0.15, o, h * 0.25, hex(p.c));
-              R(px + w, py + h * 0.5, w * 0.6, o, hex(p.c));
-              R(px + w * 1.6 - o, py + h * 0.3, o, h * 0.25, hex(p.c));
-              break;
-            case 'deadtree':
-              R(px - w, py + h * 0.2, w, o, hex(p.c, 0.9));
-              R(px + w, py + h * 0.45, w * 1.2, o, hex(p.c, 0.9));
-              break;
-            case 'sign':
-              R(px + w / 2 - o / 2, py + h, o, h, '#3a2a1a');
-              R(px + o, py + h * 0.4, w - o * 2, Math.max(1, o * 0.5), '#3a2a1a');
-              break;
-            case 'crystal':
-              R(px + o, py + o, Math.max(1, o), h - o * 2, '#ffffff');
-              break;
-            case 'antenna':
-              R(px + w / 2 - o / 2, py - h * 0.3, o, h * 0.3, hex(p.hi));
-              R(px + w / 2 - o, py - h * 0.35, o * 2, o, '#ff3020');
-              break;
-            default:
-          }
-        }
-      }
-    }
-  }
-
-  private drawProps(d: Uint8ClampedArray, bx: number, by: number, x0: number, y0: number, sprites: boolean): void {
+  /** The props as a few shaded pixels each, for the far view. */
+  private drawProps(d: Uint8ClampedArray, bx: number, by: number, x0: number, y0: number): void {
     const set = (qx: number, qy: number, c: RGB | [number, number, number], mul = 1): void => {
       if (qx < 0 || qy < 0 || qx >= BLOCK || qy >= BLOCK) return;
       const q = (qy * BLOCK + qx) * 4;
@@ -1096,7 +983,7 @@ export class Terrain2D {
           const p = PROP[pr.kind];
           if (!p) continue;
           const t = terUnder(c, pr);
-          if (onPavement(t) || !!propSpriteName(pr, t) !== sprites) continue;
+          if (onPavement(t) || !propSpriteName(pr, t)) continue;
           const px = Math.floor(pr.x) - x0, py = Math.floor(pr.y) - y0;
           const s = Math.max(1, Math.round(pr.s));
           const w = p.w * s, h = p.h * s;

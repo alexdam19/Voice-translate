@@ -41,7 +41,7 @@ const live = new Map<Tank, Live>();
 /** The light the hull is drawn under: a cool sky, a warm sun from the north-west (added by the caller, with its
  *  shadow), and a low fill from the south so the walls facing the camera read. */
 export function shipLights(scene: THREE.Scene): void {
-  scene.add(new THREE.HemisphereLight('#b4c8e6', '#3a3630', 1.55));
+  scene.add(new THREE.HemisphereLight('#a8bce4', '#5a4430', 1.35));
   const fill = new THREE.DirectionalLight('#9fb8e0', 0.75);
   fill.position.set(30, 25, 80);
   scene.add(fill);
@@ -66,8 +66,8 @@ function init(): boolean {
   scene = new THREE.Scene();
   camera = new THREE.Camera();
   shipLights(scene);
-  sun = new THREE.DirectionalLight('#fff1dc', 2.3);
-  sun.position.set(-45, 100, -40);
+  sun = new THREE.DirectionalLight('#ffd49a', 3.1);
+  sun.position.set(-75, 88, -62);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.bias = -0.0008;
