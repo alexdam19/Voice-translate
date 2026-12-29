@@ -6,12 +6,13 @@ import { titanHit, type ArmorZone } from './titan';
 import { onBossKilled } from '../campaign';
 import { colossusShielded, onColossusPart } from './colossus';
 import { ENEMIES } from '../enemyDefs';
-import { rollDropRarity, rollWeaponKey } from '../../shared/loot';
+import { giveCrate } from '../crates';
+import { rollDropRarity } from '../../shared/loot';
 import { NODE_INFO } from '../../shared/mapgen';
 import { eid, type Enemy, type ShotFx } from '../entities';
 import type { Game } from '../game';
 import type { Tank } from '../tank';
-import { newWeapon } from '../templates';
+import { turretDrop } from '../templates';
 import { onTankDestroyed } from './world';
 
 export interface HitOpts {
@@ -173,16 +174,18 @@ export function killEnemy(g: Game, e: Enemy): void {
   if (e.titan) {
     g.stats.titans++;
     g.dropLoot(e.x, e.y, 'titan', 4);
-    g.dropPickup(e.x, e.y, { kind: 'weapon', weapon: newWeapon(rollWeaponKey(Math.random), rollDropRarity(Math.random, threat, 1.2, 2)) });
+    g.dropPickup(e.x, e.y, { kind: 'weapon', weapon: turretDrop(Math.random, rollDropRarity(Math.random, threat, 1.2, 2)) });
     g.dropPickup(e.x, e.y, { kind: 'chest', chest: 'titan', chestThreat: threat });
     g.dropPickup(e.x, e.y, { kind: 'chest', chest: threat >= 6 ? 'legendary_pack' : 'epic_pack', chestThreat: threat });
     g.hooks.toast(`${e.name} has fallen!`, '#ffab40');
+    giveCrate(g, 'titan', `${e.name} brought down`);
     g.fx.push({ t: 'shake', amt: 1.2 });
   } else {
     g.dropLoot(e.x, e.y, e.loot, e.elite ? 2 : 1);
     if (e.elite) {
       g.dropLoot(e.x, e.y, 'elite', 1);
-      if (Math.random() < 0.18) g.dropPickup(e.x, e.y, { kind: 'weapon', weapon: newWeapon(rollWeaponKey(Math.random), rollDropRarity(Math.random, threat, 0.3)) });
+      if (Math.random() < 0.18) g.dropPickup(e.x, e.y, { kind: 'weapon', weapon: turretDrop(Math.random, rollDropRarity(Math.random, threat, 0.3)) });
+      if (Math.random() < 0.1) giveCrate(g, 'field', 'off an elite');
       // Elites carry card packs.
       const roll = Math.random();
       if (roll < 0.45) g.dropPickup(e.x, e.y, { kind: 'chest', chest: roll < 0.06 * threat * 0.5 ? 'rare_pack' : 'pack', chestThreat: threat });

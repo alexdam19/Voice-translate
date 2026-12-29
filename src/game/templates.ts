@@ -1,5 +1,6 @@
 import { RNG } from '../shared/rng';
 import { rollDropRarity, rollWeaponKey } from '../shared/loot';
+import { rollTurret } from '../shared/turrets';
 import { makeWeapon, WEAPONS, type WeaponItem, type WeaponSize } from '../shared/weapons';
 import { CLASS_LIST, classDef, type HullClass } from './classes';
 import { makeCrew, type CrewMember } from './crew';
@@ -15,6 +16,11 @@ export function newUid(): number {
 }
 export function peekUid(): number {
   return nextUid;
+}
+
+/** A turret found in the field at this rarity: one that belongs to the tier, or a lesser one of finer make. */
+export function turretDrop(r: () => number, rarity: WeaponItem['rarity']): WeaponItem {
+  return newWeapon(rollTurret(r, rarity), rarity, r);
 }
 
 export function newWeapon(key: string, rarity: WeaponItem['rarity'] = 0, rng: () => number = Math.random): WeaponItem {

@@ -16,6 +16,7 @@ import { techLevel } from '../game/progress';
 import { TECH_BY_ID, weaponCraftable } from '../game/tech';
 import { weaponIcon } from '../render/icons';
 import { button, clickWord, costHTML, esc, h, tooltip } from './dom';
+import { renderCollection } from './crate';
 import type { PanelCtx } from './panels';
 
 /** Selection survives re-renders: a weapon uid, or an empty hardpoint id. */
@@ -90,6 +91,7 @@ function mountedOn(g: Game, uid: number): ModuleInst | undefined {
 
 export function renderArsenal(ctx: PanelCtx): void {
   if (ctx.tab === 'codex') return renderCodex(ctx);
+  if (ctx.tab === 'crates') return renderCollection(ctx);
   const g = ctx.app.game;
   const p = g.player;
   const wrap = h('div', 'arsenal-wrap');
@@ -322,7 +324,7 @@ function renderCodex(ctx: PanelCtx): void {
     const n = owned.get(d.key) ?? 0;
     const el = h('div', `codex-item ${ok ? '' : 'locked'} ${d.exclusive ? 'excl' : ''}`);
     const how = d.exclusive
-      ? '<span class="y">Rune Chests only (5★+)</span>'
+      ? '<span class="y">Turret crates and Rune Chests only</span>'
       : ok
         ? costHTML(d.cost, [p.cargo])
         : `🔒 Commander level ${lvlOf(d.tech)} <small>(${esc(node?.name ?? '')})</small>`;

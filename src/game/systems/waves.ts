@@ -1,3 +1,4 @@
+import { giveCrate } from '../crates';
 import { inCompound } from '../../shared/compound';
 import { MAP_SIZE } from '../../shared/constants';
 import { ZONE } from '../../shared/map';
@@ -210,6 +211,7 @@ export function updateWaves(g: Game, dt: number): void {
       const xp = 60 + 20 * w.n;
       g.gainXp(xp);
       g.stats.hordes = (g.stats.hordes ?? 0) + 1;
+      giveCrate(g, 'war', 'horde outlasted');
       g.hooks.toast(`YOU OUTRAN THE DEAD WAVE. It's lost the scent and breaking up behind you. +${xp} XP.`, '#76ff03');
       g.hooks.sound('levelup');
       w.dead = false;
@@ -268,6 +270,7 @@ export function updateWaves(g: Game, dt: number): void {
     g.gainXp(xp);
     if (w.n % 2 === 0) g.packs.push(w.n >= 10 ? 'epic_pack' : w.n >= 6 ? 'rare_pack' : 'pack');
     g.stats.hordes = (g.stats.hordes ?? 0) + 1;
+    giveCrate(g, 'war', 'horde outlasted');
     g.objectiveCounters.hordes = (g.objectiveCounters.hordes ?? 0) + 1;
     g.hooks.toast(w.dead ? `YOU SURVIVED A DEAD WAVE. Nobody does that. +${xp} XP, +${scrap} scrap.` : `HORDE ${w.n} SURVIVED! +${xp} XP, +${scrap} scrap${w.n % 2 === 0 ? ', a card pack' : ''}. They'll be stronger next time.`, '#76ff03');
     g.hooks.sound('levelup');

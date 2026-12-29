@@ -37,6 +37,7 @@ import { Interior } from './ui/interior';
 import { Walk } from './ui/walk';
 import { Aboard } from './game/aboard';
 import { ChestUI } from './ui/chest';
+import { CrateUI } from './ui/crate';
 import { CURSORS, initCursors } from './ui/cursors';
 import { hideTip } from './ui/dom';
 import { Hud } from './ui/hud';
@@ -72,6 +73,7 @@ export class App {
   hud: Hud;
   panels: Panels;
   chest: ChestUI;
+  crate: CrateUI;
   title: Title;
   villageUI: VillageUI;
   /** The captain's cabin (first person, at the bow). */
@@ -241,12 +243,13 @@ export class App {
         if (there) this.onFoot = where;
         else this.toggleWalk(true);
       },
-      panel: (key) => this.panels.open(key),
+      panel: (key) => this.panels.open(...(key.split(':') as [string, string?])),
       outside: () => this.cabin.outside(),
     });
     this.panels = new Panels(uiRoot, this);
     this.story = new StoryView(uiRoot);
     this.chest = new ChestUI(uiRoot, this);
+    this.crate = new CrateUI(uiRoot, this);
     this.title = new Title(uiRoot, this);
     window.addEventListener('resize', () => {
       this.view.resize();
@@ -357,7 +360,7 @@ export class App {
   }
 
   get uiBlocking(): boolean {
-    return this.panels.isOpen || this.chest.isOpen || this.title.isOpen;
+    return this.panels.isOpen || this.chest.isOpen || this.crate.isOpen || this.title.isOpen;
   }
 
   /** Enters or leaves the base (village) view. The world keeps running; the fortress parks. */
@@ -619,7 +622,8 @@ export class App {
     const feed = !!g.streak.active || !!g.gunner;
     if (!this.uiBlocking && !firstPerson && !feed) this.handleMouse(dt);
     if (!firstPerson && !feed) this.handleZoom();
-    const paused = this.paused || (this.panels.isOpen && this.panels.pauses) || this.chest.isOpen || storyPauses(g);
+    this.crate.update(dt);
+    const paused = this.paused || (this.panels.isOpen && this.panels.pauses) || this.chest.isOpen || this.crate.isOpen || storyPauses(g);
     if (!paused) {
       this.checkWarp();
       const warp = this.dz ? 1 : this.aiming ? 0.25 : g.warp;

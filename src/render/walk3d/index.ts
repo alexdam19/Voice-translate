@@ -772,6 +772,7 @@ void main() { float s = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv
   update(g: Game, ab: Aboard, me: { x: number; z: number; y: number; yaw: number; pitch: number; fov: number }, dt: number, w: number, h: number): void {
     this.time += dt;
     this.enter(g, this.deck);
+    for (const [i, o] of this.guns.entries()) o.rotation.y = this.time * 0.35 + i;
     const b = this.cur!, p = b.plan, t = g.titan, fx = Math.cos(me.yaw), fz = Math.sin(me.yaw);
     const aspect = w / h;
     if (this.cam.aspect !== aspect || this.cam.fov !== me.fov) {

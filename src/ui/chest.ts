@@ -7,6 +7,7 @@ import { championDef, displayTitle, exclusiveDef, ROLES, signatureCard } from '.
 import { CHEST_INFO, grantReward } from '../game/chests';
 import type { ChestKind, Reward } from '../game/entities';
 import { itemIcon, portrait, weaponIcon } from '../render/icons';
+import { gunPicture } from '../render/guns3d';
 import { cardEl } from './cardView';
 import { button, esc, h } from './dom';
 
@@ -34,7 +35,7 @@ export function rewardCard(r: Reward, g: import('../game/game').Game | null = nu
   if (r.type === 'weapon') {
     const d = WEAPONS[r.item.key];
     const s = weaponStats(r.item);
-    card.innerHTML = `<div class="rk">${d.exclusive ? 'EXCLUSIVE WEAPON' : `${d.size.toUpperCase()} WEAPON`}</div><img class="big" src="${weaponIcon(r.item.key, r.item.rarity)}">
+    card.innerHTML = `<div class="rk">${d.exclusive ? 'EXCLUSIVE WEAPON' : `${d.size.toUpperCase()} WEAPON`}</div><img class="big gun" src="${gunPicture(r.item.key, r.item.rarity, false) ?? weaponIcon(r.item.key, r.item.rarity)}">
       <div class="rn" style="color:${col}">${RARITIES[rar].name}<br>${esc(d.name)}</div>
       <div class="rs">${Math.round(s.dmg)} dmg${s.pellets > 1 ? ` ×${s.pellets}` : ''} · ${s.rate.toFixed(2)}/s · range ${Math.round(s.range)}</div>
       <div class="rs">${r.item.affixes.map((a) => `<b>${AFFIXES[a].name}</b>: ${AFFIXES[a].desc}`).join('<br>') || '&nbsp;'}</div><div class="rd">${esc(d.desc)}</div>`;

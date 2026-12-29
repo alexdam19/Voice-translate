@@ -1,5 +1,5 @@
 import { getItem } from '../../shared/items';
-import { rollDropRarity, rollWeaponKey } from '../../shared/loot';
+import { rollDropRarity } from '../../shared/loot';
 import { TER, ZONE } from '../../shared/map';
 import { liquidHurts } from './drives';
 import { stormVision } from './weather';
@@ -12,7 +12,7 @@ import { rollChest } from '../chests';
 import { isPack } from '../entities';
 import type { Game } from '../game';
 import type { Tank } from '../tank';
-import { buildOutpost, newWeapon } from '../templates';
+import { buildOutpost, turretDrop } from '../templates';
 import { healPlayer, injureRandomCrew, damageTank } from './damage';
 
 /* ---------------------------------------------------------------------- */
@@ -146,7 +146,7 @@ export function updateSites(g: Game, dt: number): void {
     g.stats.sites++;
     g.objectiveCounters.sites = (g.objectiveCounters.sites ?? 0) + 1;
     g.dropLoot(s.x, s.y, `site_${s.kind}`, 3 + Math.floor(s.threat / 2));
-    if (Math.random() < 0.4) g.dropPickup(s.x, s.y, { kind: 'weapon', weapon: newWeapon(rollWeaponKey(Math.random), rollDropRarity(Math.random, s.threat, 0.2)) });
+    if (Math.random() < 0.4) g.dropPickup(s.x, s.y, { kind: 'weapon', weapon: turretDrop(Math.random, rollDropRarity(Math.random, s.threat, 0.2)) });
     const roll = Math.random();
     if (roll < 0.3) g.dropPickup(s.x, s.y, { kind: 'chest', chest: 'choice', chestThreat: s.threat });
     else if (roll < 0.55) g.dropPickup(s.x, s.y, { kind: 'chest', chest: 'supply', chestThreat: s.threat });

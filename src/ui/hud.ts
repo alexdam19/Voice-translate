@@ -1,3 +1,4 @@
+import { cratesHeld } from '../game/crates';
 import { CHAPTERS } from '../game/story';
 import { STREAK_ORDER, STREAKS, type StreakKind } from '../game/systems/streaks';
 import { COLOSSI, colossusHealth } from '../game/systems/colossus';
@@ -725,7 +726,8 @@ export class Hud {
     badge('base', this.work ? '🔨' : '');
     const pts = [...g.armory, ...p.weapons().map((m) => m.weapon!)].some((w) => (w.tree ?? []).length < treePoints(w));
     const spare = g.armory.length > 0 && p.hardpoints().some((m) => !m.weapon && m.built);
-    badge('arsenal', spare ? '!' : pts ? '★' : '');
+    const boxes = cratesHeld(g);
+    badge('arsenal', boxes ? String(boxes) : spare ? '!' : pts ? '★' : '');
     // A hub shows a mark when anything in its list wants attention.
     for (const [hub, hb] of this.hubBtns) {
       const flag = MENU.some((m) => m.hub === hub && this.badges.get(m.key)!.style.display !== 'none' && (this.badges.get(m.key)!.querySelector('.badge') as HTMLElement).style.display === 'block');

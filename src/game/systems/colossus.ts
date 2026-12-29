@@ -1,10 +1,11 @@
 import { threatAt } from '../../shared/mapgen';
 import { MAP_SIZE } from '../../shared/constants';
 import { ZONE } from '../../shared/map';
-import { rollDropRarity, rollWeaponKey } from '../../shared/loot';
+import { giveCrate } from '../crates';
+import { rollDropRarity } from '../../shared/loot';
 import { eid, type Enemy, type Projectile } from '../entities';
 import type { Game } from '../game';
-import { newWeapon } from '../templates';
+import { turretDrop } from '../templates';
 import { damageTank, explode } from './damage';
 import { skyStrike } from './weapons';
 
@@ -564,9 +565,10 @@ function die(g: Game, c: Colossus): void {
     g.dropLoot(at.x, at.y, 'titan', 4);
   }
   g.dropStacks(c.x, c.y, [{ id: 'xeno_alloy', n: 6 + Math.round(c.threat * 2) }, { id: 'titanium_alloy', n: 20 }, { id: 'tech_parts', n: 6 }, { id: 'scrap', n: 400 }]);
-  for (let i = 0; i < 2; i++) g.dropPickup(c.x + i * 20, c.y, { kind: 'weapon', weapon: newWeapon(rollWeaponKey(Math.random), rollDropRarity(Math.random, th, 2, 3)) });
+  for (let i = 0; i < 2; i++) g.dropPickup(c.x + i * 20, c.y, { kind: 'weapon', weapon: turretDrop(Math.random, rollDropRarity(Math.random, th, 2, 3)) });
   g.dropPickup(c.x, c.y + 20, { kind: 'chest', chest: 'legendary_pack', chestThreat: th });
   g.dropPickup(c.x, c.y - 20, { kind: 'chest', chest: 'titan', chestThreat: th });
+  giveCrate(g, 'relic', `${d.name} brought down`);
   g.gainXp(1500 + 150 * g.commander.level);
 }
 

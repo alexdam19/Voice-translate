@@ -1,4 +1,4 @@
-import { rollDropRarity, rollLoot, rollWeaponKey } from '../shared/loot';
+import { rollDropRarity, rollLoot } from '../shared/loot';
 import { cardOffer, CARDS, PACK_INFO } from './cards';
 import { takeRoadCard } from './actions';
 import { clampRarity, rarityName, type Rarity } from '../shared/rarity';
@@ -6,7 +6,7 @@ import { EXCLUSIVE_WEAPONS, WEAPONS } from '../shared/weapons';
 import { CHAMPIONS, EXCLUSIVES, makeChampion, makeCrew, makeExclusive, randomRole, ROLES, signatureCard } from './crew';
 import type { ChestKind, Reward } from './entities';
 import type { Game } from './game';
-import { newWeapon } from './templates';
+import { newWeapon, turretDrop } from './templates';
 
 export const CHEST_INFO: Record<ChestKind, { name: string; color: string; desc: string }> = {
   supply: { name: 'Supply Chest', color: '#bcaaa4', desc: 'Materials and maybe a weapon.' },
@@ -31,7 +31,7 @@ function takeBonus(g: Game): number {
 
 function weaponReward(g: Game, threat: number, luckBase: number, min: Rarity, bonus: number): Reward {
   const r = clampRarity(rollDropRarity(() => g.rng.next(), threat, luck(g, threat, luckBase), min) + bonus);
-  return { type: 'weapon', item: newWeapon(rollWeaponKey(() => g.rng.next()), r, () => g.rng.next()) };
+  return { type: 'weapon', item: turretDrop(() => g.rng.next(), r) };
 }
 
 function crewReward(g: Game, threat: number, min: Rarity, bonus: number): Reward {

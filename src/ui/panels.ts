@@ -78,7 +78,7 @@ export class Panels {
       },
       arsenal: {
         title: 'ARSENAL', sub: 'Your weapons: mount them on turrets, forge them from 1★ to 6★ and spend star points in each weapon\'s upgrade tree.',
-        tabs: [['weapons', 'My Weapons'], ['codex', 'Codex & Workshop']], render: renderArsenal, wide: true, cls: 'arsenal',
+        tabs: [['weapons', 'My Weapons'], ['crates', 'Crates & Collection'], ['codex', 'Codex & Workshop']], render: renderArsenal, wide: true, cls: 'arsenal',
       },
       crew: {
         title: 'CREW', sub: 'Stations: everyone aboard and where they work. Officers: your named crew with bonuses and perks (max 15).',

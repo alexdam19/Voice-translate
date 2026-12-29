@@ -3,7 +3,7 @@ import { Sculpt, tint, type V3 } from '../sculpt/sculpt';
 import { CELL, HIGH } from './layout';
 
 /** A sculpt whose lathe profiles are written along the part: [how far from `a` to `b`, radius]. */
-class Kit extends Sculpt {
+export class Kit extends Sculpt {
   override turned(bone: number, a: V3, b: V3, prof: readonly (readonly [number, number])[], col: string, s?: Parameters<Sculpt['turned']>[5], seg?: number): this {
     const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     return super.turned(bone, a, b, prof.map(([t, r]) => [r, t * d] as const), col, s, seg);

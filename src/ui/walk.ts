@@ -1,3 +1,6 @@
+import * as THREE from 'three';
+import { collection } from '../game/crates';
+import { gunGeometry, gunMaterial, hasGun } from '../render/guns3d';
 import type { Aboard } from '../game/aboard';
 import { upgradeBlock } from '../game/actions';
 import { doing, handName, jobName, officerLine, officerRole, talkLine } from '../game/crewTalk';
@@ -50,7 +53,7 @@ interface Offer {
 /** Fittings that open one of the ship's screens, and what the prompt says. */
 const USE_AT: Record<string, { title: string; label: string; act: 'cabin' | 'gun' | string }> = {
   helm: { title: 'The Helm', label: 'Take the wheel', act: 'cabin' }, chart: { title: 'Plotting Table', label: 'Look over the map', act: 'map' }, bigscreen: { title: 'Main Board', label: "Read the ship's vitals", act: 'bridge' }, board: { title: 'Order Board', label: 'See who is wanted', act: 'bounty' },
-  gunrack: { title: 'Arms Rack', label: 'Open the arsenal', act: 'arsenal' }, plinth: { title: 'Turret Gallery', label: 'Look over your turrets', act: 'arsenal' }, labtable: { title: 'Lab Bench', label: 'Work on your cards', act: 'cards' }, desk: { title: "Duty Officer's Desk", label: 'Go over the crew list', act: 'crew' }, shelves: { title: 'Stores', label: 'Check the cargo', act: 'cargo' },
+  gunrack: { title: 'Arms Rack', label: 'Open the arsenal', act: 'arsenal' }, plinth: { title: 'Turret Gallery', label: 'Open crates, see the collection', act: 'arsenal:crates' }, labtable: { title: 'Lab Bench', label: 'Work on your cards', act: 'cards' }, desk: { title: "Duty Officer's Desk", label: 'Go over the crew list', act: 'crew' }, shelves: { title: 'Stores', label: 'Check the cargo', act: 'cargo' },
 };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
@@ -199,6 +202,7 @@ export class Walk {
     if (!this.view) {
       try {
         this.view = new Walk3D(this.v3.renderer);
+        this.view.showGuns = (n) => this.gallery(n);
       } catch {
         return false;
       }
@@ -246,7 +250,7 @@ export class Walk {
 
   private nearLift(): (typeof TITAN_LIFTS)[number] | null {
     const v = this.view!;
-    if (v.deck === 0) return Math.abs(this.x) < 5 && TITAN_LIFTS.some((l) => Math.abs(this.z - planZ(l.cy + 1)) < 3) ? TITAN_LIFTS.reduce((a, b) => (Math.abs(this.z - planZ(b.cy + 1)) < Math.abs(this.z - planZ(a.cy + 1)) ? b : a)) : null;
+if (v.deck === 0) return TITAN_LIFTS.find((_, i) => Math.hypot(this.x - this.hatch(i).x, this.z - this.hatch(i).z) < 3.4) ?? null;
     for (const l of TITAN_LIFTS) {
       const lx = planX(18, l.cx + 1), lz = planZ(l.cy + 1), dx = this.x - lx, dz = this.z - lz;
       if (Math.abs(dx) < CELL + 2.1 && Math.abs(dz) < CELL + 0.1 && (ownerAt(v.plan!, this.x, this.z) === LIFT || Math.abs(this.x) < SPINE_W)) return l;
@@ -458,11 +462,15 @@ export class Walk {
         else {
           const l = this.nearLift() ?? TITAN_LIFTS[1];
           v.deck = this.rideTo;
-          this.x = this.rideTo === 0 ? 2.4 : planX(18, l.cx + 1);
-          this.z = planZ(l.cy + 1);
-          this.yaw = l.cx < 9 ? 0 : Math.PI;
           this.vx = this.vz = 0;
-          if (this.rideTo === 0) this.z = this.topSpot(g, this.z);
+          if (this.rideTo === 0) {
+            Object.assign(this, this.hatch(TITAN_LIFTS.indexOf(l)));
+            this.yaw = -Math.PI / 2;
+          } else {
+            this.x = planX(18, l.cx + 1);
+            this.z = planZ(l.cy + 1);
+            this.yaw = l.cx < 9 ? 0 : Math.PI;
+          }
         }
       }
       if (this.ride <= 0) {
@@ -573,24 +581,44 @@ export class Walk {
     else if (ok(this.x, nz)) this.z = nz;
     this.y += (at(this.x, this.z) - this.y) * Math.min(1, dt * 12);
   }
-  /** Somewhere flat to come up by a lift. */
-  private topSpot(g: Game, z: number): number {
-    const p = g.player, L = p.stats.length, B = p.stats.width, deck = p.deckY(0);
-    const at = (x: number, q: number): number => shipRoofAt(p, L / 2 - (q * L) / (38 * CELL), (x * B) / (18 * CELL));
-    let best = z, bs = Infinity;
-    for (let q = planZ(3); q < planZ(35); q += 1) for (const x of [-14, -9, -5, 5, 9, 14]) {
-      const c = at(x, q);
-      let rough = Math.abs(c - deck) * 1.5 + Math.abs(q - z) * 0.05;
-      for (const [a, b] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [3, 0], [-3, 0]]) rough += Math.min(3, Math.abs(at(x + a, q + b) - c));
-      if (rough < bs) {
-        bs = rough;
-        best = q;
-        this.x = x;
-        this.y = c;
-      }
+  /** Where each lift comes up: the flattest bit of roof near its shaft, on its own side. */
+  private hatches: { key: string; at: { x: number; y: number; z: number }[] } = { key: '', at: [] };
+  private hatch(i: number): { x: number; y: number; z: number } {
+    const p = this.game!.player, L = p.stats.length, B = p.stats.width, key = `${p.id}|${p.version}|${L}`;
+    if (this.hatches.key !== key) {
+      const deck = p.deckY(0), at = (x: number, q: number): number => shipRoofAt(p, L / 2 - (q * L) / (38 * CELL), (x * B) / (18 * CELL));
+      this.hatches = { key, at: TITAN_LIFTS.map((l) => {
+        const side = l.cx < 9 ? -1 : 1, z = planZ(l.cy + 1);
+        let best = { x: side * 6, y: deck, z }, bs = Infinity;
+        for (let q = z - 14; q < z + 14; q += 1) for (const u of [3, 5, 7, 9, 11, 13]) {
+          const x = u * side, c = at(x, q);
+          let rough = Math.abs(c - deck) * 1.5 + Math.abs(q - z) * 0.05 + u * 0.02;
+          for (const [a, b] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [2.4, 0], [-2.4, 0], [0, -3], [0, 3]]) rough += Math.min(3, Math.abs(at(x + a, q + b) - c));
+          if (rough < bs) {
+            bs = rough;
+            best = { x, y: c, z: q };
+          }
+        }
+        return best;
+      }) };
     }
-    return best;
+    return this.hatches.at[i];
   }
+
+  /** Your finest turrets, one of each, for the gallery's stands. */
+  private gallery(n: number): THREE.Object3D[] {
+    const g = this.game;
+    if (!g) return [];
+    const best = Object.entries(collection(g)).filter(([k]) => hasGun(k)).sort((a, b) => b[1] - a[1]).slice(0, n);
+    this.gunMat ??= gunMaterial();
+    return best.map(([k]) => {
+      const m = new THREE.Mesh(gunGeometry(k), this.gunMat!);
+      m.scale.setScalar(0.62);
+      m.castShadow = true;
+      return m;
+    });
+  }
+  private gunMat: THREE.Material | null = null;
 
   private mapT = 0;
   private drawMap(g: Game): void {
@@ -639,6 +667,8 @@ export class Walk {
         c.fillStyle = m.weapon ? '#ff7043' : '#5a6a70';
         c.fillRect(m.cx * S, m.cy * S, MODULES[m.key].w * S - 1, MODULES[m.key].h * S - 1);
       }
+      c.fillStyle = '#50c878';
+      TITAN_LIFTS.forEach((_, i) => c.fillRect((this.hatch(i).x / CELL + 9) * S - 5, (this.hatch(i).z / CELL) * S - 5, 10, 10));
     }
     c.translate((this.x / CELL + 9) * S, (this.z / CELL) * S);
     c.rotate(this.yaw);

@@ -1,3 +1,4 @@
+import { levelCrate, newCrates, type CrateState } from './crates';
 import { DEV } from './devFlag';
 import { newStreak, type StreakState } from './systems/streaks';
 import type { Gunner } from './systems/gunner';
@@ -272,6 +273,8 @@ export class Game {
   frames: FrameKey[] = ['shark'];
   /** Builder robots aboard (each an extra builder), and the one the workshop is making (see systems/robots). */
   robots = 0;
+  /** Turret crates held, and every turret ever found (see crates.ts). */
+  crates: CrateState = newCrates();
   /** On a gun: the turret you're working yourself on its camera (see systems/gunner). */
   gunner: Gunner | null = null;
   /** Killstreak: points, banked rewards, the one being flown (see systems/streaks). */
@@ -389,6 +392,7 @@ export class Game {
     const reward = levelRoad()[level - 1];
     for (const id of techsForLevel(level)) this.tech.add(id);
     this.packs.push(reward.pack);
+    this.crates.held[levelCrate(level)]++;
     // Level ups don't repair the fortress: the hull keeps its damage (as a share of the new maximum).
     const frac = this.player.hp / Math.max(1, this.player.stats.maxHp);
     this.applyCrew();
@@ -680,6 +684,7 @@ export class Game {
 
   addWeapon(w: WeaponItem): void {
     this.armory.push(w);
+    this.crates.found[w.key] = Math.max(w.rarity, this.crates.found[w.key] ?? 0) as WeaponItem['rarity'];
   }
 
   /* ---------------------------------------------------------------- */

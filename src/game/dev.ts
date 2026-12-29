@@ -1,4 +1,5 @@
 import { CARDS, MAX_CARD_LEVEL } from './cards';
+import { CRATE_KINDS } from './crates';
 import { DEV } from './devFlag';
 import type { Game } from './game';
 import { MAX_COMMANDER_LEVEL, techsForLevel } from './progress';
@@ -24,6 +25,7 @@ export function applyDev(g: Game): void {
   for (const k of DRIVES) g.drivesOwned.add(k);
   g.player.enginesOwned = ENGINES.map((e) => e.key);
   for (const id of STOCK) if (g.player.cargo.count(id) < 500) g.give(id, 500 - g.player.cargo.count(id), true);
+  for (const k of CRATE_KINDS) g.crates.held[k] = Math.max(g.crates.held[k], 25);
   g.applyCrew();
   // The techs make her tougher: as whole as she was, not a fifth of it.
   g.player.hp = Math.max(g.player.hp, g.player.stats.maxHp * hull);

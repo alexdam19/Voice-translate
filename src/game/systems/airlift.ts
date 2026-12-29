@@ -1,7 +1,7 @@
-import { rollDropRarity, rollWeaponKey } from '../../shared/loot';
+import { rollDropRarity } from '../../shared/loot';
 import { CREW_SCALE } from '../defs';
 import type { Game } from '../game';
-import { newWeapon } from '../templates';
+import { turretDrop } from '../templates';
 import { reserveCap } from './crewops';
 import { FUEL_MAX, WATER_MAX } from './titan';
 
@@ -224,7 +224,7 @@ function deliver(g: Game, c: { supply?: SupplyKey; refit?: RefitKey }): void {
       break;
     case 'weapon': {
       const r = () => g.rng.next();
-      const w = newWeapon(rollWeaponKey(r), rollDropRarity(r, Math.max(1, g.threatHere()) + 1), r);
+      const w = turretDrop(r, rollDropRarity(r, Math.max(1, g.threatHere()) + 1));
       g.addWeapon(w);
       g.hooks.toast('A weapon crate landed: it\'s in the ARSENAL.', '#ffd740');
       break;
