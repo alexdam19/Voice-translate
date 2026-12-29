@@ -11,14 +11,16 @@ export function biped(s: Spec, lod: Lod): Built {
   const hulk = s.build === 'hulk' || s.build === 'knuckle', knuck = s.build === 'knuckle';
   const thin = s.build === 'thin', stone = s.armor === 'stone', chrome = s.armor === 'chrome', fur = s.armor === 'fur';
   const bony = s.bones && !stone;
-  const k = new Sculpt({ cell: ours && lod === 2 ? 0.045 : cellFor(lod, hulk ? 0.075 : 0.05), q: qFor(lod) });
+  // People, ours and theirs, the living and the dead: smooth skin and plain clothes. Hide and rock are for monsters.
+  const person = (!hulk || s.zombie) && !stone && !chrome && !fur && !bony;
+  const k = new Sculpt({ cell: ours && lod === 2 ? 0.045 : cellFor(lod, hulk ? 0.075 : 0.05), q: qFor(lod), plain: person });
   // Measures.
   const lt = hulk ? 0.8 : 0.88, ls = hulk ? 0.76 : 0.86, hipY = lt + ls + 0.13;
   const T = hulk ? 1.35 : 1.12;
   const W = hulk ? (knuck ? 1.02 : 0.95) : thin ? 0.36 : ours ? (bot ? 0.4 : 0.36) : 0.45;
   const la = hulk ? (knuck ? 1.3 : 1.05) : 0.66, lf = hulk ? (knuck ? 1.25 : 1) : 0.62;
   const M = hulk ? 2.05 : thin ? 0.72 : ours ? 0.84 : 1;
-  const hipZ = hulk ? 0.44 : 0.21, shZ = W + (hulk ? 0.16 : ours ? 0.075 : 0.09);
+  const hipZ = hulk ? 0.44 : 0.21, shZ = W + (hulk ? 0.16 : ours ? 0.045 : 0.09);
   const top = hipY + T;
   // What the flesh is.
   const fleshK: Kind = stone ? 'rock' : fur ? 'fur' : chrome ? 'metal' : ours ? 'face' : 'skin';
@@ -50,7 +52,7 @@ export function biped(s: Spec, lod: Lod): Built {
   for (let i = 0; i < nh; i++) {
     const z = nh > 1 ? (i - (nh - 1) / 2) * W * 0.85 : 0, y = top + (hulk ? 0.02 : 0.2) + (nh > 1 && i === 1 ? 0.12 : 0), x = hulk ? 0.38 : 0.03;
     const h = k.bone(chest, x, y, z, !!ours);
-    if (ours) k.detail(h, 0.36);
+    if (ours) k.detail(h, lod === 2 ? 0.25 : 0.36);
     heads.push({ h, j: k.bone(h, x + 0.03, y + 0.03, z), x, y, z });
   }
 
@@ -69,6 +71,8 @@ export function biped(s: Spec, lod: Lod): Built {
       k.ell(chest, [-D * 0.7, hipY + T * 0.74, sd * W * 0.45], [D * 0.42, T * 0.24, W * 0.38], shirt, o(0.07, shirtK));
       k.limb(chest, [-0.05, top + (hulk ? 0.06 : 0.1), sd * 0.08], [-0.02, top - 0.06, sd * W * 0.86], 0.1 * M, 0.085 * M, shirt, o(0.1, shirtK));
       if (hulk && !stone && !fur && !belly) for (let i = 0; i < 3; i++) k.ell(chest, [D * 0.86 - i * 0.03, hipY + T * (0.52 - i * 0.14), sd * 0.15], [0.13, 0.095, 0.15], shirt, o(0.03, shirtK));
+      // Our own people's shoulders are cut full, so the sleeve sits in the coat and doesn't hang off it.
+      if (ours && !bot) k.ell(chest, [0, top - 0.09, sd * W * 0.88], [0.115, 0.1, 0.13], shirt, o(0.1, shirtK));
       // Flanks.
       if (!stone) k.ell(chest, [0, hipY + T * 0.5, sd * W * 0.78], [D * 0.6, T * 0.26, W * 0.24], shirt, o(0.1, shirtK));
     }
@@ -80,7 +84,7 @@ export function biped(s: Spec, lod: Lod): Built {
       const up = clothed && !s.zombie ? shirt : skin, upK = clothed && !s.zombie ? shirtK : fleshK;
       const slv = s.robe || ours === 'medic' || ours === 'scientist' || ours === 'officer' || ours === 'soldier' || ours === 'engineer';
       const fore = s.robe ? s.body : slv ? shirt : skin, foreK: Kind = slv ? 'cloth' : fleshK;
-      k.ell(a.sh, [0, sy - 0.02, sd * (shZ + 0.01)], [0.15 * M, 0.16 * M, 0.13 * M], up, o(0.1, upK));
+      k.ell(a.sh, [0, sy - (ours ? 0.05 : 0.02), sd * (shZ + 0.01)], ours ? [0.108, 0.15, 0.094] : [0.15 * M, 0.16 * M, 0.13 * M], up, o(0.1, upK));
       k.limb(a.sh, [0, sy, sd * shZ], [0, ey, sd * shZ], 0.1 * M, 0.075 * M, up, o(0.06, upK));
       k.ell(a.sh, [0.05 * M, sy - la * 0.52, sd * shZ], [0.085 * M, la * 0.26, 0.08 * M], up, o(0.05, upK));
       k.ell(a.sh, [-0.055 * M, sy - la * 0.45, sd * shZ], [0.075 * M, la * 0.28, 0.08 * M], up, o(0.05, upK));
@@ -375,24 +379,22 @@ function face(k: Sculpt, s: Spec, hd: { h: number; j: number; x: number; y: numb
   k.limb(h, P(-0.06, -0.32, 0), P(-0.03, -0.05, 0), 0.1, 0.092, skin, o(0.05));
   k.ell(h, P(-0.03, 0.08, 0), [0.178, 0.165, 0.142], skin, o(0.05)).ell(h, P(0.05, -0.02, 0), [0.108, 0.135, 0.106], skin, o(0.05)).ell(h, P(0.07, 0.1, 0), [0.075, 0.07, 0.108], skin, o(0.05));
   for (const sd of SIDES) {
-    k.ell(h, P(0.112, 0.052, sd * 0.052), [0.03, 0.014, 0.045], skin, o(0.022)).ell(h, P(0.092, -0.022, sd * 0.072), [0.04, 0.026, 0.032], skin, o(0.03)).ell(h, P(0.137, 0.018, sd * 0.05), [0.022, 0.019, 0.03], dark, { ...o(0.018), cut: true });
-    k.ell(h, P(-0.02, 0.012, sd * 0.142), [0.028, 0.046, 0.014], skin, o(0.012)).ell(h, P(-0.012, 0.01, sd * 0.154), [0.014, 0.026, 0.008], dark, { ...o(0.008), cut: true });
-    k.limb(h, P(0.118, 0.06, sd * 0.024), P(0.1, 0.062, sd * 0.088), 0.0075, 0.005, hair, o(0.006, 'fur'));
+    k.ell(h, P(0.112, 0.052, sd * 0.052), [0.03, 0.014, 0.045], skin, o(0.022)).ell(h, P(0.092, -0.022, sd * 0.072), [0.04, 0.026, 0.032], skin, o(0.03)).ell(h, P(0.137, 0.018, sd * 0.05), [0.022, 0.019, 0.03], blend(skin, dark, 0.3), { ...o(0.018), cut: true });
+    k.ell(h, P(-0.02, 0.012, sd * 0.142), [0.028, 0.046, 0.014], skin, o(0.012)).ball(h, P(-0.008, 0.008, sd * 0.153), [0.012, 0.022, 0.006], dark, 'smooth', 7);
+    k.tube(h, [P(0.158, 0.062, sd * 0.02), P(0.156, 0.073, sd * 0.052), P(0.126, 0.064, sd * 0.094)], 0.0095, 0.0045, hair, 'fur', 6);
     k.ball(h, P(0.113, 0.02, sd * 0.05), 0.0225, '#e8e2da', 'glass', 12).ball(h, P(0.1318, 0.02, sd * 0.05), [0.005, 0.0105, 0.0105], ['#3a2a1c', '#4a6a7a', '#4a5a36'][(hair.charCodeAt(2) + hair.charCodeAt(4)) % 3], 'glass', 9).ball(h, P(0.1352, 0.02, sd * 0.05), [0.003, 0.005, 0.005], '#050404', 'glass', 7);
     k.ell(h, P(0.121, 0.0365, sd * 0.05), [0.02, 0.0085, 0.028], skin, o(0.006));
     k.ell(h, P(0.158, -0.036, sd * 0.017), [0.017, 0.012, 0.012], skin, o(0.012));
   }
   k.limb(h, P(0.12, 0.045, 0), P(0.17, -0.028, 0), 0.0125, 0.0175, skin, o(0.02));
-  k.ell(h, P(0.128, -0.074, 0), [0.022, 0.0085, 0.036], lip, o(0.008)).ell(j, P(0.124, -0.092, 0), [0.022, 0.01, 0.03], lip, o(0.008)).ell(j, P(0.068, -0.108, 0), [0.08, 0.05, 0.078], skin, o(0.04)).ell(j, P(0.108, -0.132, 0), [0.034, 0.026, 0.038], skin, o(0.02));
-  const H = (kk = 0.02): { k: number; s: Kind; n: number; f: number } => ({ k: kk, s: 'fur', n: 0.012, f: 14 });
+  k.ell(h, P(0.136, -0.073, 0), [0.025, 0.013, 0.038], lip, o(0.012)).ell(j, P(0.133, -0.097, 0), [0.025, 0.013, 0.032], lip, o(0.012)).tube(j, [P(0.138, -0.081, 0.04), P(0.159, -0.085, 0.017), P(0.159, -0.085, -0.017), P(0.138, -0.081, -0.04)], 0.0055, 0.0055, blend(lip, '#1a0806', 0.7), 'smooth', 5).ell(j, P(0.068, -0.108, 0), [0.08, 0.05, 0.078], skin, o(0.04)).ell(j, P(0.108, -0.132, 0), [0.034, 0.026, 0.038], skin, o(0.02));
+  const H = (kk = 0.02): { k: number; s: Kind; n: number; f: number } => ({ k: kk, s: 'fur', n: 0.004, f: 14 });
   const cut = s.cut ?? 'short';
   if (cut === 'beard') k.ell(j, P(0.075, -0.13, 0), [0.092, 0.06, 0.092], hair, H(0.03)).ell(h, P(0.14, -0.06, 0), [0.02, 0.01, 0.045], hair, H(0.008));
   if (cut !== 'bald' && s.head === 'human') {
-    k.ell(h, P(-0.045, 0.115, 0), [0.182, 0.155, 0.154], hair, H(0.015));
+    k.ell(h, P(-0.075, 0.125, 0), [0.18, 0.155, 0.156], hair, H(0.015));
     if (cut !== 'crop') k.ell(h, P(0.055, 0.2, 0.035), [0.085, 0.045, 0.1], hair, H(0.03));
-    k.ell(h, P(-0.1, 0.0, 0), [0.105, 0.13, 0.13], hair, H(0.03));
-    // Off the face again.
-    k.ell(h, P(0.15, 0.03, 0), [0.09, 0.105, 0.115], skin, { ...o(0.02), paint: true });
+    k.ell(h, P(-0.115, 0.02, 0), [0.1, 0.13, 0.12], hair, H(0.02));
     if (cut === 'bun') k.ell(h, P(-0.22, 0.12, 0), [0.07, 0.075, 0.075], hair, H(0.02));
     if (cut === 'long') k.ell(h, P(-0.13, -0.13, 0), [0.075, 0.2, 0.135], hair, H(0.05)).ell(h, P(-0.03, -0.1, 0.125), [0.05, 0.17, 0.028], hair, H(0.03)).ell(h, P(-0.03, -0.1, -0.125), [0.05, 0.17, 0.028], hair, H(0.03));
   }

@@ -17,7 +17,7 @@ export type Kind = 'skin' | 'scale' | 'cloth' | 'metal' | 'rock' | 'fur' | 'chit
 export const SURF: Record<Kind, [number, number, number, number]> = {
   smooth: [0.55, 0, 0, 0], face: [0.5, 0, 0, 0], skin: [0.62, 0, 0, 1], flesh: [0.32, 0, 0, 1], scale: [0.42, 0.06, 0, 2], cloth: [0.95, 0, 0, 3], metal: [0.42, 0.78, 0, 4], rock: [0.95, 0, 0, 5],
   fur: [1, 0, 0, 6], chitin: [0.24, 0.14, 0, 7], bone: [0.6, 0, 0, 5], paint: [0.48, 0.32, 0, 4], rubber: [0.85, 0, 0, 0], gold: [0.28, 0.95, 0, 4], chrome: [0.16, 1, 0, 0], glow: [1, 0, 1, 0],
-  glass: [0.06, 0.4, 0, 0], wood: [0.7, 0, 0, 3], leather: [0.6, 0, 0, 1],
+  glass: [0.06, 0.4, 0, 0], wood: [0.62, 0, 0, 6], leather: [0.6, 0, 0, 0],
 };
 
 export type V3 = readonly [number, number, number];
@@ -165,6 +165,8 @@ export interface SculptOpts {
   cell: number;
   /** Round shapes' smoothness (1 full). */
   q?: number;
+  /** People: smooth skin and plain cloth, with none of the hide, weave or wear patterns monsters and machines have. */
+  plain?: boolean;
 }
 
 export class Sculpt {
@@ -201,6 +203,11 @@ export class Sculpt {
     return this;
   }
 
+  private surf(s: Kind): (typeof SURF)[Kind] {
+    const v = SURF[s];
+    return this.opt.plain && s !== 'fur' ? [v[0], v[1], v[2], 0] : v;
+  }
+
   /** Every joint, in order. */
   joints(): THREE.Object3D[] {
     return this.bones.map((_, i) => this.joint(i));
@@ -217,12 +224,12 @@ export class Sculpt {
       const e = tmpM.elements;
       m = [e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10]];
     }
-    const noisy = o.n ?? 0;
+    const noisy = this.opt.plain ? Math.min(0.003, o.n ?? 0) : o.n ?? 0;
     const cap = t === 1;
     const br = (cap ? Math.hypot(a[0], a[1], a[2]) / 2 + Math.max(ra, rb) : t === 0 ? Math.max(ra, rb, rc) : Math.hypot(ra, rb, rc)) + noisy;
     return {
       t, g: this.bones[bone].g, bone, x: c[0], y: c[1], z: c[2], ax: a[0], ay: a[1], az: a[2], ra, rb, rc, round, m, k: o.k ?? 0.08, cut: !!o.cut, paint: !!o.paint, n: noisy, f: o.f ?? 6,
-      col: lin(col), surf: SURF[o.s ?? 'skin'], bx: c[0] + (cap ? a[0] / 2 : 0), by: c[1] + (cap ? a[1] / 2 : 0), bz: c[2] + (cap ? a[2] / 2 : 0), br,
+      col: lin(col), surf: this.surf(o.s ?? 'skin'), bx: c[0] + (cap ? a[0] / 2 : 0), by: c[1] + (cap ? a[1] / 2 : 0), bz: c[2] + (cap ? a[2] / 2 : 0), br,
     };
   }
 
@@ -250,7 +257,7 @@ export class Sculpt {
   /** Any geometry already in model space. */
   solid(bone: number, g: THREE.BufferGeometry, col: string, s: Kind = 'metal', shade?: Mass): this {
     const own = shade ? this.shade.push(shade) - 1 : -1;
-    this.solids.push({ g, bone, col: lin(col), surf: SURF[s], own });
+    this.solids.push({ g, bone, col: lin(col), surf: this.surf(s), own });
     return this;
   }
 
@@ -305,7 +312,7 @@ export class Sculpt {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
-    this.solids.push({ g, bone, col: lin(col), surf: SURF[s], own: -1 });
+    this.solids.push({ g, bone, col: lin(col), surf: this.surf(s), own: -1 });
     return this;
   }
 
@@ -340,7 +347,7 @@ export class Sculpt {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
-    this.solids.push({ g, bone, col: lin(col), surf: SURF[s], own: -1 });
+    this.solids.push({ g, bone, col: lin(col), surf: this.surf(s), own: -1 });
     return this;
   }
 
@@ -361,7 +368,7 @@ export class Sculpt {
     const g = new THREE.TorusGeometry(R, r, Math.max(4, Math.round(8 * this.q)), Math.max(8, Math.round(24 * this.q)));
     _q.setFromUnitVectors(_a.set(0, 0, 1), _b.set(axis[0], axis[1], axis[2]).normalize());
     g.applyQuaternion(_q).translate(c[0], c[1], c[2]);
-    this.solids.push({ g, bone, col: lin(col), surf: SURF[s], own: -1 });
+    this.solids.push({ g, bone, col: lin(col), surf: this.surf(s), own: -1 });
     return this;
   }
 
@@ -383,7 +390,7 @@ export class Sculpt {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.computeVertexNormals();
-    this.solids.push({ g, bone, col: lin(col), surf: SURF[s], own: -1 });
+    this.solids.push({ g, bone, col: lin(col), surf: this.surf(s), own: -1 });
     return this;
   }
 
@@ -624,8 +631,10 @@ export class Sculpt {
           occ += (t - Math.max(-0.02, this.field(x + gx * t, y + gy * t, z + gz * t, act))) * dec * 1.7;
           dec *= 0.72;
         }
-        const ao = s2 > 0.5 ? 1 : Math.max(0.2, 1 - Math.max(0, occ) * 1.7) * (0.8 + 0.2 * (gy * 0.5 + 0.5));
-        const w = (1 + fbm3(x * 2.3, y * 2.3, z * 2.3) * 0.34) * ao;
+        // (A face is smooth and even: gentler hollows, hardly a blotch.)
+        const plain = s3 === 0;
+        const ao = s2 > 0.5 ? 1 : Math.max(plain ? 0.45 : 0.2, 1 - Math.max(0, occ) * (plain ? 0.85 : 1.7)) * (0.8 + 0.2 * (gy * 0.5 + 0.5));
+        const w = (1 + fbm3(x * 2.3, y * 2.3, z * 2.3) * (plain ? 0.07 : 0.34)) * ao;
         vid[o] = base + nv++;
         pos.push(x, y, z);
         nor.push(gx, gy, gz);

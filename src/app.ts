@@ -34,6 +34,7 @@ import { Overlay, type VillageState } from './render/overlay';
 import { View2D } from './render/view2d';
 import { Cabin } from './ui/cabin';
 import { Interior } from './ui/interior';
+import { Walk } from './ui/walk';
 import { Aboard } from './game/aboard';
 import { ChestUI } from './ui/chest';
 import { CURSORS, initCursors } from './ui/cursors';
@@ -77,6 +78,10 @@ export class App {
   cabin: Cabin;
   /** Inside the Titan: every deck cut open, with the crew. */
   interior: Interior;
+  /** On foot aboard. */
+  walk: Walk;
+  /** Where you went from on foot: you're back on your feet when you leave it. */
+  private onFoot: 'cabin' | 'gun' | 'plan' | null = null;
   /** Everyone aboard, one by one (for the interior views). */
   aboard = new Aboard();
   /** Inside the base (the village view). */
@@ -175,7 +180,7 @@ export class App {
         }
       },
       cabin: () => this.toggleCabin(),
-      interior: () => this.toggleInterior(),
+      interior: () => this.toggleWalk(),
       gate: () => requestClearance(this.game, 'player'),
     });
     this.hud.focusArmed = () => this.focusArm;
@@ -217,11 +222,27 @@ export class App {
       droneFeed: () => (this.cabin.glass === 'cam' ? { canvas: this.view.element, scale: this.view.pixelScale } : null),
       drawWorldMap: (ctx, size) => this.minimap.draw(ctx, size, size, this.game, this.view, true),
     });
-    this.hud.onToast = (t, c) => this.cabin.isOpen && this.cabin.message(t, c);
+    this.hud.onToast = (t, c) => (this.cabin.isOpen ? this.cabin.message(t, c) : this.walk.isOpen && this.walk.message(t, c));
     this.interior = new Interior(uiRoot, {
       close: () => this.toggleInterior(false),
       toast: (t, c) => this.hud.toast(t, c),
       sound: (n) => this.sound(n),
+    });
+    this.walk = new Walk(uiRoot, {
+      close: () => this.toggleWalk(false),
+      toast: (t, c) => this.hud.toast(t, c),
+      sound: (n) => this.sound(n),
+      go: (where) => {
+        this.walk.close();
+        if (where === 'cabin') this.toggleCabin(true);
+        else if (where === 'gun') this.toggleGun();
+        else this.toggleInterior(true);
+        const there = where === 'cabin' ? this.cabin.isOpen : where === 'gun' ? !!this.game.gunner : this.interior.isOpen;
+        if (there) this.onFoot = where;
+        else this.toggleWalk(true);
+      },
+      panel: (key) => this.panels.open(key),
+      outside: () => this.cabin.outside(),
     });
     this.panels = new Panels(uiRoot, this);
     this.story = new StoryView(uiRoot);
@@ -592,7 +613,9 @@ export class App {
     this.readDrive();
     if (this.cabin.isOpen && (g.player.dead || g.mode !== 'world' || !g.player.titan)) this.toggleCabin(false);
     if (this.interior.isOpen && (g.mode !== 'world' || !g.player.titan)) this.toggleInterior(false);
-    const firstPerson = this.cabin.isOpen || this.interior.isOpen;
+    if (this.walk.isOpen && (g.player.dead || g.mode !== 'world' || !g.player.titan)) this.toggleWalk(false);
+    if (this.onFoot === 'gun' && !g.gunner) this.toggleWalk(true);
+    const firstPerson = this.cabin.isOpen || this.interior.isOpen || this.walk.isOpen;
     const feed = !!g.streak.active || !!g.gunner;
     if (!this.uiBlocking && !firstPerson && !feed) this.handleMouse(dt);
     if (!firstPerson && !feed) this.handleZoom();
@@ -628,6 +651,16 @@ export class App {
       this.aboard.update(g, paused ? 0 : dt);
       this.view.aboard = this.aboard;
     } else this.view.aboard = null;
+    if (this.walk.isOpen) {
+      // On foot aboard: the ship carries on under her own helm, and her crew go about their work round you.
+      this.aboard.update(g, paused ? 0 : dt);
+      this.walk.update(g, this.aboard, paused ? 0 : dt, this.uiBlocking);
+      this.hud.update(g, dt, this.village);
+      this.panels.tick();
+      this.audio.engine(g.player.speed, !g.player.dead && !paused);
+      this.autosave(dt);
+      return;
+    }
     if (this.interior.isOpen) {
       // Inside: the cutaway of every deck; the world outside keeps going but isn't drawn.
       this.aboard.update(g, paused ? 0 : dt);
@@ -762,8 +795,10 @@ export class App {
   /** Calls in a banked killstreak: out of the cab or the cutaway, onto the feed. */
   callStreak(kind: StreakKind): void {
     const g = this.game;
+    this.onFoot = null;
     if (this.cabin.isOpen) this.toggleCabin(false);
     if (this.interior.isOpen) this.toggleInterior(false);
+    if (this.walk.isOpen) this.toggleWalk(false);
     if (this.village) this.setVillage(false);
     if (this.panels.isOpen) this.panels.close();
     const why = startStreak(g, kind);
@@ -780,8 +815,10 @@ export class App {
       leaveGun(g);
       return;
     }
+    this.onFoot = null;
     if (this.cabin.isOpen) this.toggleCabin(false);
     if (this.interior.isOpen) this.toggleInterior(false);
+    if (this.walk.isOpen) this.toggleWalk(false);
     if (this.village) this.setVillage(false);
     if (this.panels.isOpen) this.panels.close();
     const why = takeGun(g);
@@ -829,6 +866,30 @@ export class App {
     this.sound('alarm');
   }
 
+  /** On foot aboard your own ship, or back to the view from overhead. */
+  toggleWalk(on = !this.walk.isOpen): void {
+    const g = this.game;
+    this.onFoot = null;
+    if (on) {
+      if (!g || g.mode !== 'world' || g.player.dead || !g.player.titan) {
+        this.hud.toast('You can only walk about aboard a Titan Crawler, in the open world.', '#ff8a80');
+        return;
+      }
+      if (this.village) this.setVillage(false);
+      if (this.cabin.isOpen) this.cabin.close();
+      if (this.interior.isOpen) this.interior.close();
+      if (g.gunner) leaveGun(g);
+      this.panels.close();
+      this.cancelArmed();
+      // No 3D on this machine: the cutaway shows the same people.
+      if (!this.walk.open(g)) {
+        this.toggleInterior(true);
+        return;
+      }
+    } else this.walk.close();
+    this.sound('ui');
+  }
+
   /** Inside the Titan (the all-decks cutaway), or back out. */
   toggleInterior(on = !this.interior.isOpen): void {
     const g = this.game;
@@ -840,8 +901,12 @@ export class App {
       if (this.cabin.isOpen) this.cabin.close();
       this.panels.close();
       this.cancelArmed();
+      if (this.walk.isOpen) this.walk.close();
       this.interior.open(g);
-    } else this.interior.close();
+    } else {
+      this.interior.close();
+      if (this.onFoot === 'plan') this.toggleWalk(true);
+    }
     this.sound('ui');
   }
 
@@ -855,11 +920,15 @@ export class App {
       }
       if (this.village) this.setVillage(false);
       if (this.interior.isOpen) this.interior.close();
+      if (this.walk.isOpen) this.walk.close();
       this.panels.close();
       this.cancelArmed();
       this.cabin.open();
       this.hud.toast('CAPTAIN ON THE BRIDGE. Drag the THROTTLE lever and the STEER lever, or W/S and A/D. Drag the glass to look around. F or EXIT to leave.', '#ffd740');
-    } else this.cabin.close();
+    } else {
+      this.cabin.close();
+      if (this.onFoot === 'cabin') this.toggleWalk(true);
+    }
     this.sound('ui');
   }
 
@@ -878,8 +947,8 @@ export class App {
     const i = this.input;
     const di = g.driveInput;
     const joy = this.hud.joy;
-    joy.visible = this.touch && !this.village && !this.uiBlocking && !g.player.dead && !this.cabin.isOpen && !this.interior.isOpen;
-    if (this.uiBlocking || g.player.dead) {
+    joy.visible = this.touch && !this.village && !this.uiBlocking && !g.player.dead && !this.cabin.isOpen && !this.interior.isOpen && !this.walk.isOpen;
+    if (this.uiBlocking || g.player.dead || this.walk.isOpen) {
       di.active = false;
       return;
     }
@@ -945,6 +1014,15 @@ export class App {
       for (let k = 0; k < 9; k++) if (i.consume(`Digit${k + 1}`)) gunSwitch(this.game, 100 + k);
       return;
     }
+    if (this.walk.isOpen && !this.panels.isOpen && !this.chest.isOpen) {
+      // Your hands are your own down here: only the ways out and the screens keep their keys.
+      if (i.consume('Escape') || i.consume('KeyG')) this.toggleWalk(false);
+      else if (i.consume('Tab')) this.toggleInterior(true), (this.onFoot = 'plan');
+      else if (i.consume('KeyF')) this.toggleCabin(true), (this.onFoot = 'cabin');
+      else if (i.consume('KeyM')) this.panels.toggle('map');
+      else if (i.consume('KeyK')) this.panels.toggle('crew');
+      return;
+    }
     if (i.consume('KeyE') && this.game) this.toggleGun();
     if (i.consume('KeyR') && this.game) {
       const ready = [...STREAK_ORDER].reverse().find((k) => this.game.streak.ready.includes(k));
@@ -971,7 +1049,8 @@ export class App {
     if (i.consume('Home')) this.recenter();
     if (i.consume('KeyT')) this.toggleCamp();
     if (i.consume('KeyF')) this.toggleCabin();
-    if (i.consume('KeyG')) this.toggleInterior();
+    if (i.consume('KeyG')) this.toggleWalk();
+    if (this.interior.isOpen && i.consume('Tab')) this.toggleInterior(false);
     if (i.consume('KeyU') && this.game && isDocked(this.game)) this.panels.toggle('shipyard');
     const panelKeys: [string, string][] = [
       ['KeyC', 'cards'], ['KeyX', 'reinforce'], ['KeyV', 'arsenal'], ['KeyK', 'crew'], ['KeyL', 'progress'], ['KeyI', 'cargo'], ['KeyM', 'map'], ['KeyH', 'help'], ['F1', 'help'], ['KeyN', 'blueprint'], ['KeyY', 'bridge'],

@@ -14,7 +14,7 @@ import { noise3 } from './sculpt';
 const N = 256;
 let maps: [THREE.DataTexture, THREE.DataTexture] | null = null;
 
-/** Two tiling textures, a pattern in each channel: hide, scale, cloth, plate; rock, fur, shell, grime. */
+/** Two tiling textures, a pattern in each channel: soft hide, scale, cloth, plate; rock, fur, shell, grime. */
 function patterns(): [THREE.DataTexture, THREE.DataTexture] {
   if (maps) return maps;
   const P = 16;
@@ -44,22 +44,38 @@ function patterns(): [THREE.DataTexture, THREE.DataTexture] {
     }
     return [a, b];
   };
+  // Plate: straight scratches, some deep, most hair-fine, and a scatter of soft-edged chips.
+  const wear = new Float32Array(N * N), dot = (x: number, y: number, v: number): void => {
+    const i = (((Math.round(y) % N) + N) % N) * N + (((Math.round(x) % N) + N) % N);
+    wear[i] = Math.max(wear[i], v);
+  };
+  for (let i = 0; i < 70; i++) {
+    const h = (k: number): number => 0.5 + 0.5 * noise3(i * 1.7 + k * 13.1, k * 5.3 + 0.5, 3.3), len = 8 + h(1) * h(2) * 110, a = h(3) * 6.28, x = h(4) * N * 3, y = h(5) * N * 3, v = 0.03 + h(6) * h(7) * h(8) * 0.24;
+    for (let q = 0; q < len; q += 0.7) dot(x + Math.cos(a) * q, y + Math.sin(a) * q, v * Math.sin((q / len) * Math.PI));
+  }
+  for (let i = 0; i < 46; i++) {
+    const h = (k: number): number => 0.5 + 0.5 * noise3(i * 2.3 + k * 9.7, k * 3.1 + 0.5, 8.1), x = h(1) * N * 3, y = h(2) * N * 3, r = 1 + h(3) * h(4) * 5;
+    for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) dot(x + a, y + b, Math.max(0, 1 - Math.hypot(a, b * 1.4) / r) * 0.12);
+  }
+  // (Softened, or a texture this coarse shows its steps up close.)
+  for (let k = 0; k < 2; k++) {
+    const src = wear.slice(), g = (x: number, y: number): number => src[((y + N) % N) * N + ((x + N) % N)];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) wear[y * N + x] = (g(x, y) * 4 + (g(x - 1, y) + g(x + 1, y) + g(x, y - 1) + g(x, y + 1)) * 2 + g(x - 1, y - 1) + g(x + 1, y - 1) + g(x - 1, y + 1) + g(x + 1, y + 1)) / 16;
+  }
   const A = new Uint8Array(N * N * 4), B = new Uint8Array(N * N * 4);
   const put = (t: Uint8Array, i: number, v: number): void => void (t[i] = Math.max(0, Math.min(255, Math.round(v * 255))));
   for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) {
     const i = (v * N + u) * 4;
-    const [w1, w2] = cell(u, v, 14, 1), wr = Math.min(1, (w2 - w1) * 3);
-    put(A, i, 0.35 + wr * 0.4 + fb(u, v, 8, 1) * 0.25 + wn(u, v, 64, 9) * 0.08);
+    // Hide: soft folds and fine pores (never cracks: cracked skin reads as stone).
+    put(A, i, 0.62 + fb(u, v, 7, 1) * 0.2 + wn(u, v, 64, 9) * 0.05);
     // Scales in offset rows, each domed and lapped over the next.
     const row = Math.floor((v / N) * P), fx = (((u / N) * P + (row % 2) * 0.5) % 1) - 0.5, fy = ((v / N) * P) % 1;
     const sc = Math.max(0, 1 - Math.hypot(fx * 1.7, fy * 1.05 - 0.15));
     put(A, i + 1, 0.12 + Math.pow(sc, 0.6) * 0.8 + wn(u, v, 32, 3) * 0.06);
     // Woven cloth, creased.
     const wv = Math.sin((u / N) * Math.PI * 2 * 40) * Math.sin((v / N) * Math.PI * 2 * 40);
-    put(A, i + 2, 0.52 + wv * 0.05 + fb(u, v, 5, 5) * 0.62);
-    // Plate: scratches, dents, and flecks where the paint has gone.
-    const scr = Math.max(0, 1 - Math.abs(wn(u, v, 4, 11) * 6 + ((u * 3 + v) % 64) / 64 - 0.5) * 9) * 0.25;
-    put(A, i + 3, 0.62 + fb(u, v, 6, 13) * 0.35 - scr - (wn(u, v, 48, 15) > 0.55 ? 0.25 : 0));
+    put(A, i + 2, 0.52 + wv * 0.014 + fb(u, v, 5, 5) * 0.62);
+    put(A, i + 3, 0.68 + fb(u, v, 5, 13) * 0.16 + wn(u, v, 96, 17) * 0.03 - wear[v * N + u]);
     const [r1, r2] = cell(u, v, 6, 4);
     put(B, i, 0.45 + fb(u, v, 5, 21) * 0.55 + Math.min(0.2, (r2 - r1) * 0.5) - 0.1);
     put(B, i + 1, 0.5 + wn(u, v * 0.25 + 0.001, 64, 31) * 0.3 + fb(u, v, 24, 33) * 0.35);
@@ -95,6 +111,8 @@ export interface SurfaceOpts {
   side?: THREE.Side;
   transparent?: boolean;
   opacity?: number;
+  /** Lay the patterns out over the world, not each copy (for a ship built of repeated parts). */
+  world?: boolean;
 }
 
 export interface SurfaceUniforms {
@@ -140,7 +158,7 @@ export function surfaceMaterial(o: SurfaceOpts = {}): SurfaceMaterial {
       uPatA: { value: a }, uPatB: { value: b }, uScale: { value: o.scale ?? 1.4 }, uBump: { value: o.bump ?? 1 }, uDirt: { value: o.dirt ?? 0.35 }, uDirtCol: { value: new THREE.Color(o.dirtColor ?? '#6a5238') },
     });
     let v = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 surf; varying vec4 vSurf; varying vec3 vRest; varying float vFlash; varying vec3 vRestN;\nflat varying float vPat;\nvarying vec3 vTint;')
-      .replace('#include <color_vertex>', `#include <color_vertex>\nvColor.rgb *= vColor.rgb; vSurf = vec4(surf.xyz, floor(surf.w * 255.0 / 16.0 + 0.5)); vPat = vSurf.w; vRest = position; vRestN = normal; vFlash = ${o.instanced ? 'iAnim.z' : '0.0'};
+      .replace('#include <color_vertex>', `#include <color_vertex>\nvColor.rgb *= vColor.rgb; vSurf = vec4(surf.xyz, floor(surf.w * 255.0 / 16.0 + 0.5)); vPat = vSurf.w; ${o.world ? 'mat4 wm = modelMatrix;\n#ifdef USE_INSTANCING\nwm = modelMatrix * instanceMatrix;\n#endif\nvRest = (wm * vec4(position, 1.0)).xyz; vRestN = mat3(wm) * normal;' : 'vRest = position; vRestN = normal;'} vFlash = ${o.instanced ? 'iAnim.z' : '0.0'};
 vTint = vec3(1.0);
 #ifdef USE_INSTANCING_COLOR
 vColor.rgb = color.rgb * color.rgb;\nvTint = instanceColor.xyz;\n#endif`);
@@ -164,8 +182,8 @@ diffuseColor.rgb *= vTint;
   gGrime = w.x * texture2D(uPatB, q.zy * 0.31).w + w.y * texture2D(uPatB, q.xz * 0.31).w + w.z * texture2D(uPatB, q.xy * 0.31).w;
   float isGlow = vSurf.z;
   float hollow = t < 0.5 ? 1.0 : t < 1.5 ? mix(0.8, 1.12, gPat) : t > 2.5 && t < 3.5 ? mix(0.76, 1.14, gPat) : mix(0.62, 1.18, gPat);
-  vec3 c = diffuseColor.rgb * hollow * mix(0.86, 1.12, gGrime);
-  float dirt = clamp((gGrime - 0.42) * 2.2, 0.0, 1.0) * uDirt * (0.55 + 0.45 * clamp(1.0 - vRest.y * 0.9, 0.0, 1.0));
+  vec3 c = diffuseColor.rgb * hollow * (t < 0.5 ? 1.0 : mix(0.86, 1.12, gGrime));
+  float dirt = clamp((gGrime - 0.42) * 2.2, 0.0, 1.0) * uDirt * (t < 0.5 ? 0.2 : 1.0) * (0.55 + 0.45 * clamp(1.0 - vRest.y * 0.9, 0.0, 1.0));
   c = mix(c, uDirtCol * (0.4 + 0.6 * gPat), dirt * (1.0 - isGlow));
   diffuseColor.rgb = mix(c, diffuseColor.rgb, isGlow);
 }`)
@@ -190,7 +208,7 @@ diffuseColor.rgb *= vTint;
       .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += vColor.rgb * vSurf.z * uGlow;
 totalEmissiveRadiance += vec3(1.0, 0.75, 0.6) * max(vFlash, uFlash) * 0.6;`);
   };
-  m.customProgramCacheKey = () => `surf${o.instanced ? 'i' : ''}`;
+  m.customProgramCacheKey = () => `surf${o.instanced ? 'i' : ''}${o.world ? 'w' : ''}`;
   return m;
 }
 

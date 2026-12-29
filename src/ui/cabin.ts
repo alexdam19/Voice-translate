@@ -296,17 +296,25 @@ export class Cabin {
     this.root.style.display = 'block';
     this.look = 0;
     this.pitchR = 0.1;
+    const v = this.outside();
+    if (v) {
+      this.root.insertBefore(v.canvas, this.cv);
+      this.root.insertBefore(this.glassFx.canvas, this.cv);
+    }
+    this.resize();
+  }
+
+  /** The world in 3D (walking the ship looks out on the same one), or null where it can't be drawn. */
+  outside(): Cabin3D | null {
     if (!this.v3 && !this.v3Failed) {
       try {
         this.v3 = new Cabin3D();
-        this.root.insertBefore(this.v3.canvas, this.cv);
-        this.root.insertBefore(this.glassFx.canvas, this.cv);
       } catch {
         this.v3Failed = true;
         this.v3 = null;
       }
     }
-    this.resize();
+    return this.v3;
   }
 
   close(): void {

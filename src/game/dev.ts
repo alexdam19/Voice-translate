@@ -16,7 +16,7 @@ const STOCK = ['scrap', 'iron_plate', 'copper_wire', 'circuit', 'titanium_alloy'
  */
 export function applyDev(g: Game): void {
   if (!DEV) return;
-  const c = g.commander;
+  const c = g.commander, hull = g.player.hp / Math.max(1, g.player.stats.maxHp);
   for (let l = 2; l <= MAX_COMMANDER_LEVEL; l++) for (const id of techsForLevel(l)) g.tech.add(id);
   c.level = MAX_COMMANDER_LEVEL;
   c.xp = 0;
@@ -25,4 +25,6 @@ export function applyDev(g: Game): void {
   g.player.enginesOwned = ENGINES.map((e) => e.key);
   for (const id of STOCK) if (g.player.cargo.count(id) < 500) g.give(id, 500 - g.player.cargo.count(id), true);
   g.applyCrew();
+  // The techs make her tougher: as whole as she was, not a fifth of it.
+  g.player.hp = Math.max(g.player.hp, g.player.stats.maxHp * hull);
 }

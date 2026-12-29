@@ -103,7 +103,7 @@ type Hub = 'ship' | 'world';
 const MENU: { key: string; label: string; sub: string; feature?: FeatureKey; cls?: string; hub?: Hub }[] = [
   { key: 'base', label: 'BASE', sub: 'B', cls: 'big base' },
   { key: 'cabin', label: 'CABIN', sub: 'F · cockpit', hub: 'ship' },
-  { key: 'inside', label: 'INSIDE', sub: 'G · every deck', hub: 'ship' },
+  { key: 'inside', label: 'WALK', sub: 'G · on foot aboard', hub: 'ship' },
   { key: 'bridge', label: 'VITALS', sub: 'Y · damage & crews', hub: 'ship' },
   { key: 'arsenal', label: 'ARSENAL', sub: 'V · weapons', feature: 'arsenal', hub: 'ship' },
   { key: 'crew', label: 'CREW', sub: 'K · officers', feature: 'crew', hub: 'ship' },

@@ -100,6 +100,8 @@ export class Audio {
       case 'ability': this.tone(600, 0.12, 'triangle', 0.12 * vol, 1.8); this.noise(0.1, 0.15 * vol, 4000); break;
       case 'alarm': this.tone(700, 0.25, 'square', 0.1 * vol, 0.7); setTimeout(() => this.tone(700, 0.25, 'square', 0.1 * vol, 0.7), 300); break;
       case 'roar': this.noise(1.4, 0.6 * vol, 300, 2); this.tone(55, 1.2, 'sawtooth', 0.3 * vol, 0.6); break;
+      case 'step': this.noise(0.05, 0.1 * vol, 900 + Math.random() * 500, 1.4); this.tone(95 + Math.random() * 20, 0.05, 'sine', 0.07 * vol, 0.6); break;
+      case 'spray': this.noise(0.16, 0.14 * vol, 4200, 0.6); break;
       case 'ui': this.tone(660, 0.04, 'square', 0.05 * vol); break;
       case 'lockon': [880, 1175, 880, 1175].forEach((f, i) => setTimeout(() => this.tone(f, 0.05, 'square', 0.06 * vol), i * 55)); break;
       case 'streak': [392, 494, 587, 784].forEach((f, i) => setTimeout(() => this.tone(f, 0.12, 'sawtooth', 0.07 * vol, 1.1), i * 90)); break;

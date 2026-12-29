@@ -32,7 +32,9 @@ export interface CabView {
   time: number;
   dt: number;
   /** A camera fixed to the ship instead of the cab (the security cameras): ship-local place, height, turn, tilt. */
-  spot?: { lx: number; lz: number; h: number; yaw: number; pitch: number; fov: number } | null;
+  spot?: { lx: number; lz: number; h: number; yaw: number; pitch: number; fov: number; roll?: number } | null;
+  /** Your own ship left out (looking out through her windows from inside). */
+  inside?: boolean;
   /** Switches in the cab: the roof searchlight (it follows your eyes), the deck floods, the amber beacons. */
   search?: boolean;
   deck?: boolean;
@@ -303,6 +305,15 @@ export class Cabin3D {
     }
   }
 
+  /** What draws it, for a scene laid over this one. */
+  get renderer(): THREE.WebGLRenderer {
+    return this.r;
+  }
+  /** The colours of the day out there. */
+  get daylight(): { top: THREE.Color; low: THREE.Color; ground: THREE.Color } {
+    return { top: this.skyU.top.value as THREE.Color, low: this.skyU.horizon.value as THREE.Color, ground: (this.skirt.material as THREE.MeshStandardMaterial).color };
+  }
+
   private makeRim(): THREE.Mesh {
     const N = 360, R = 5200;
     const pos: number[] = [], idx: number[] = [];
@@ -438,6 +449,7 @@ export class Cabin3D {
     };
     place(p, ship, true);
     ship.cab.visible = v.dist > 0 || !!v.spot;
+    if (v.inside) ship.group.visible = false;
     for (const t of g.tanks) {
       if (t.dead && !t.fortress) continue;
       if (Math.hypot(t.x - ex, t.y - ey) > 2400) continue;
