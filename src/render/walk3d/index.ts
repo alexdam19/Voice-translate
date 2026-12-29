@@ -173,7 +173,7 @@ export class Walk3D {
   private r: THREE.WebGLRenderer;
   private decks = new Map<number, Built3>();
   private cur: Built3 | null = null;
-  private mat = surfaceMaterial({ scale: 0.8, bump: 1.25, glow: 2.4, dirt: 0.34, dirtColor: '#4a3a2a', world: true });
+  private mat = surfaceMaterial({ scale: 0.8, bump: 0.4, glow: 2.4, dirt: 0.3, dirtColor: '#4a3a2a', world: true });
   private glass: THREE.ShaderMaterial;
   private pane = new THREE.MeshPhysicalMaterial({ color: '#9ab8b8', roughness: 0.06, metalness: 0, transparent: true, opacity: 0.12, depthWrite: false, envMapIntensity: 1.5 });
   private lights: { l: THREE.PointLight; want: Lamp | null; k: number }[] = [];

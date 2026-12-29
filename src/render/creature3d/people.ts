@@ -17,10 +17,16 @@ export interface Look {
 const SKINS = ['#e0b090', '#c8906a', '#a87048', '#7a4a30', '#5a3422', '#d8a078'];
 const HAIR = ['#1a120c', '#3a2416', '#6a4424', '#a87838', '#8a8680', '#5a2014'];
 const CUTS: Look['cut'][] = ['short', 'crop', 'bun', 'beard', 'long', 'short', 'bald', 'beard'];
+/** Tan and orange cloth is dyed down to a deep brown: plain fabric near the colour of skin reads as no clothes at all. */
+function cloth(c: string): string {
+  const h = { h: 0, s: 0, l: 0 }, q = new THREE.Color(c);
+  q.getHSL(h, THREE.SRGBColorSpace);
+  return h.h > 0.015 && h.h < 0.125 && h.s > 0.18 && h.l > 0.26 ? `#${q.setHSL(h.h, h.s * 0.55, 0.23, THREE.SRGBColorSpace).getHexString()}` : c;
+}
 /** Someone's looks, always the same for the same number. */
 export function lookOf(id: number, kit: Kit, body: string, accent: string): Look {
   const h = Math.imul(id + 7, 2654435761) >>> 0;
-  return { kit, body, accent, skin: SKINS[h % 6], hair: HAIR[(h >>> 5) % 6], cut: CUTS[(h >>> 9) % 8] };
+  return { kit, body: kit === 'robot' ? body : cloth(body), accent, skin: SKINS[h % 6], hair: HAIR[(h >>> 5) % 6], cut: CUTS[(h >>> 9) % 8] };
 }
 export function personSpec(l: Look, weapon: Spec['weapon'] = 'none'): Spec {
   const bot = l.kit === 'robot';

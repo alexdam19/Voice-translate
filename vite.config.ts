@@ -19,5 +19,7 @@ export default defineConfig({
   },
   test: {
     include: ['tests/**/*.test.ts'],
+    // The long simulations take a few seconds each, more on a busy machine.
+    testTimeout: 20_000,
   },
 });

@@ -655,6 +655,11 @@ export class App {
       this.aboard.update(g, paused ? 0 : dt);
       this.view.aboard = this.aboard;
     } else this.view.aboard = null;
+    // Coming in from a gun or a killstreak: its camera feed goes off here, as the overhead view below isn't drawn.
+    if (this.walk.isOpen || this.interior.isOpen || this.cabin.isOpen) {
+      if (!g.gunner) this.gunCam.update(g, dt, (x, y) => this.view.worldToScreen(x, y, 0));
+      if (!g.streak.active) this.streakCam.update(g, dt, (x, y) => this.view.worldToScreen(x, y, 0));
+    }
     if (this.walk.isOpen) {
       // On foot aboard: the ship carries on under her own helm, and her crew go about their work round you.
       this.aboard.update(g, paused ? 0 : dt);
