@@ -284,6 +284,7 @@ function extent(b: Built): { R: number; top: number } {
 
 const sheets = new Map<string, Sheet>();
 const models = new Map<string, Built>();
+const rimmed = new Set<Built>();
 let bakesLeft = 0, budget = 7, waiting = false;
 
 /** A dark edge round the whole figure, drawn as its own back faces swollen a little. */
@@ -306,14 +307,21 @@ function modelFor(kind: string, s: Spec, ms: number): Built | null {
     b = buildRig(s, s.rig === 'biped' || s.rig === 'quad' ? 1 : DETAIL);
     models.set(kind, b);
   }
-  if (!b.sculpt.ready) {
+  if (!b.sculpt.ready || !rimmed.has(b)) {
     if (ms <= 0 || !b.grow(ms)) return null;
+    rimmed.add(b);
     const o = new THREE.SkinnedMesh(b.mesh.geometry, RIM);
     o.bind(b.mesh.skeleton, b.mesh.bindMatrix);
     o.frustumCulled = false;
     b.root.add(o);
   }
   return b;
+}
+
+/** The same model for the 3D view (its crowds are made from it), once it's sculpted. */
+export function creatureModel(kind: string, def: EnemyDef | undefined, ms: number): { built: Built; spec: Spec } | null {
+  const spec = specFor(kind, def), built = spec && modelFor(kind, spec, ms);
+  return built ? { built, spec } : null;
 }
 
 /** Kinds likely to turn up soon, sculpted in the gaps between frames. */

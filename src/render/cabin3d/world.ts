@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { CROWNS, isScenery, SCENERY, scenery, sceneryMaterial } from './scenery';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CH, OBS, TER, ZONE, type Building, type GameMap } from '../../shared/map';
-import { BLOCK, crownName, groundLevel, SHARP, Terrain2D, type Ground3D } from '../px/terrain2d';
+import { BLOCK, crownName, groundLevel, SHARP, Terrain2D, vnoise, type Ground3D } from '../px/terrain2d';
 import { hash2 } from '../px/pixels';
 import { facadeTex, roofTex, type Facade, type Roof } from './textures';
 import { inFront } from '../../shared/compound';
@@ -37,46 +38,15 @@ const key = (bx: number, by: number): number => by * 4096 + bx;
 /* Shared geometry and materials                                       */
 /* ------------------------------------------------------------------ */
 
-function jitter(g: THREE.BufferGeometry, amt: number, seed: number, flatBottom = false): THREE.BufferGeometry {
-  const p = g.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const k = 1 + (hash2(Math.round(x * 97 + z * 13), Math.round(y * 89), seed) - 0.5) * amt;
-    p.setXYZ(i, x * k, flatBottom && y < -0.2 ? y * 0.4 : y * k, z * k);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
 const GEO = {
   trunk: (() => {
     const g = new THREE.CylinderGeometry(0.1, 0.18, 1, 6, 1);
     g.translate(0, 0.5, 0);
     return g;
   })(),
-  broadleaf: (() => {
-    const parts = [0, 1, 2].map((i) => {
-      const g = jitter(new THREE.IcosahedronGeometry(1, 1), 0.35, i + 3);
-      const a = (i / 3) * Math.PI * 2 + 0.4;
-      const s = i === 0 ? 0.78 : 0.6;
-      g.scale(s, s * 0.85, s);
-      g.translate(i === 0 ? 0 : Math.cos(a) * 0.42, i === 0 ? 0.22 : 0, i === 0 ? 0 : Math.sin(a) * 0.42);
-      return g;
-    });
-    const m = mergeGeometries(parts)!;
-    m.computeVertexNormals();
-    return m;
-  })(),
-  pine: (() => {
-    const parts = [0, 1, 2, 3].map((i) => {
-      const g = new THREE.ConeGeometry(0.62 - i * 0.12, 0.45, 8, 1);
-      g.translate(0, 0.22 + i * 0.22, 0);
-      return g;
-    });
-    return mergeGeometries(parts)!;
-  })(),
-  bush: jitter(new THREE.IcosahedronGeometry(1, 1), 0.4, 5, true),
-  rock: jitter(new THREE.IcosahedronGeometry(1, 1), 0.55, 7, true),
+  broadleaf: CROWNS.broadleaf(),
+  pine: CROWNS.pine(),
+  bush: CROWNS.bush(),
   spire: (() => {
     const g = new THREE.ConeGeometry(0.5, 1, 5, 1);
     g.translate(0, 0.5, 0);
@@ -115,75 +85,17 @@ const W_ = '#ffffff';
 
 /** Props as small models: [geometry, colour, size (w, h, d) at scale 1]. */
 const PROP3D: Record<string, { g: () => THREE.BufferGeometry; c: string; m?: 'metal' | 'bone' | 'glow' }> = {
-  barrel: { g: () => new THREE.CylinderGeometry(0.35, 0.35, 0.95, 10).translate(0, 0.47, 0), c: '#a8551e', m: 'metal' },
-  crate: { g: () => new THREE.BoxGeometry(1, 0.9, 1).translate(0, 0.45, 0), c: '#8a6434' },
-  sign: { g: () => mergeGeometries([new THREE.BoxGeometry(0.12, 2.2, 0.12).translate(0, 1.1, 0), new THREE.BoxGeometry(1.4, 0.8, 0.08).translate(0, 1.9, 0)])!, c: '#9a7a4a' },
-  wreckcar: {
-    // A burnt-out car on its rims: body, cabin, dark empty windows, wheels.
-    g: () => mergeGeometries([
-      paint(new THREE.BoxGeometry(4.2, 0.7, 1.8).translate(0, 0.55, 0), W_),
-      paint(new THREE.BoxGeometry(2.1, 0.7, 1.62).translate(-0.3, 1.25, 0), W_),
-      paint(new THREE.BoxGeometry(2.14, 0.45, 1.5).translate(-0.3, 1.28, 0), '#141210'),
-      paint(new THREE.BoxGeometry(0.1, 0.4, 1.4).translate(0.8, 1.25, 0), '#1a1816'),
-      ...[[1.35, -0.85], [1.35, 0.85], [-1.35, -0.85], [-1.35, 0.85]].map(([x, z]) => paint(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 12).rotateX(Math.PI / 2).translate(x, 0.3, z), '#262422')),
-    ])!,
-    c: '#7a4a32', m: 'metal',
-  },
-  bones: {
-    // A ribcage arching out of the sand, and a long bone.
-    g: () => mergeGeometries([
-      ...[0, 1, 2, 3, 4].map((i) => paint(new THREE.TorusGeometry(0.7 - i * 0.06, 0.05, 6, 12, Math.PI).rotateY(Math.PI / 2).translate(-0.6 + i * 0.3, 0, 0), W_)),
-      paint(new THREE.CylinderGeometry(0.07, 0.07, 1.5, 6).rotateZ(Math.PI / 2).translate(0, 0.05, 0), '#c8c0a8'),
-      paint(new THREE.CylinderGeometry(0.06, 0.09, 1.2, 6).rotateZ(Math.PI / 2).rotateY(0.7).translate(0.4, 0.05, 0.8), W_),
-    ])!,
-    c: '#d8d0b8', m: 'bone',
-  },
-  skull: {
-    // A great horned skull half sunk in the ground: cranium, brow, dark sockets and nose, the jaw and teeth, horns.
-    g: () => mergeGeometries([
-      paint(new THREE.SphereGeometry(0.9, 16, 12).scale(1.15, 0.85, 0.95).translate(-0.2, 0.55, 0), W_),
-      paint(new THREE.BoxGeometry(0.9, 0.5, 0.75).translate(0.55, 0.3, 0), W_),
-      paint(new THREE.SphereGeometry(0.2, 10, 8).translate(0.42, 0.62, -0.28), '#1a1410'),
-      paint(new THREE.SphereGeometry(0.2, 10, 8).translate(0.42, 0.62, 0.28), '#1a1410'),
-      paint(new THREE.SphereGeometry(0.1, 8, 6).translate(0.98, 0.42, 0), '#1a1410'),
-      paint(new THREE.BoxGeometry(0.7, 0.12, 0.6).translate(0.55, 0.02, 0), '#c8c0a8'),
-      paint(new THREE.ConeGeometry(0.16, 1.1, 8).rotateZ(-1.2).rotateX(0.5).translate(-0.3, 1.1, -0.55), '#d8ccb0'),
-      paint(new THREE.ConeGeometry(0.16, 1.1, 8).rotateZ(-1.2).rotateX(-0.5).translate(-0.3, 1.1, 0.55), '#d8ccb0'),
-    ])!,
-    c: '#e2dccb', m: 'bone',
-  },
-  pipe: { g: () => new THREE.CylinderGeometry(0.45, 0.45, 6, 12).rotateZ(Math.PI / 2).translate(0, 0.45, 0), c: '#63666b', m: 'metal' },
-  spike: { g: () => new THREE.ConeGeometry(0.4, 2.4, 6).translate(0, 1.2, 0), c: '#3a3232' },
   crystal: { g: () => mergeGeometries([0, 1, 2].map((i) => new THREE.OctahedronGeometry(0.5).scale(0.6, 2 - i * 0.4, 0.6).rotateZ((i - 1) * 0.35).translate((i - 1) * 0.35, 1 - i * 0.2, 0)))!, c: '#3fb6e0', m: 'glow' },
-  cactus: {
-    g: () => mergeGeometries([
-      new THREE.CylinderGeometry(0.28, 0.32, 3.2, 8).translate(0, 1.6, 0),
-      new THREE.CylinderGeometry(0.18, 0.2, 1.2, 8).translate(0.55, 1.9, 0),
-      new THREE.CylinderGeometry(0.18, 0.2, 0.5, 8).rotateZ(Math.PI / 2).translate(0.3, 1.4, 0),
-      new THREE.CylinderGeometry(0.16, 0.18, 1, 8).translate(-0.5, 2.3, 0),
-      new THREE.CylinderGeometry(0.16, 0.18, 0.5, 8).rotateZ(Math.PI / 2).translate(-0.28, 1.85, 0),
-    ])!,
-    c: '#3a7a30',
-  },
   mushroom: { g: () => mergeGeometries([new THREE.CylinderGeometry(0.25, 0.35, 1.6, 8).translate(0, 0.8, 0), new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.1, 0.6, 1.1).translate(0, 1.5, 0)])!, c: '#8a3ca0', m: 'glow' },
-  antenna: { g: () => mergeGeometries([new THREE.CylinderGeometry(0.06, 0.1, 6, 6).translate(0, 3, 0), new THREE.SphereGeometry(0.8, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2.4).rotateX(-1.2).translate(0.3, 5, 0)])!, c: '#7a7c80', m: 'metal' },
-  deadtree: {
-    g: () => mergeGeometries([
-      new THREE.CylinderGeometry(0.12, 0.25, 4, 6).translate(0, 2, 0),
-      new THREE.CylinderGeometry(0.05, 0.1, 2, 5).rotateZ(0.8).translate(0.6, 3.2, 0),
-      new THREE.CylinderGeometry(0.05, 0.09, 1.6, 5).rotateZ(-0.9).translate(-0.5, 2.8, 0.1),
-      new THREE.CylinderGeometry(0.04, 0.08, 1.3, 5).rotateX(0.8).translate(0, 3.6, 0.4),
-    ])!,
-    c: '#4a3a2c',
-  },
 };
 
 const propGeo = new Map<string, THREE.BufferGeometry>();
 
 /** Materials, made once. */
 class Mats {
+  scenery = sceneryMaterial();
   bark = new THREE.MeshStandardMaterial({ color: '#5a4430', roughness: 1 });
-  leaves = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, flatShading: true });
+  leaves = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, vertexColors: true, side: THREE.DoubleSide });
   rock = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, flatShading: true });
   plain = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 });
   metal = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, metalness: 0.45 });
@@ -317,11 +229,14 @@ class Inst {
   }
 }
 
-const STONE: Record<string, string> = { sandstone: '#a8784a', basalt: '#2e2a30', ice: '#b8dcef', rock: '#6a6460' };
+const STONE: Record<string, string> = { sandstone: '#b08c64', basalt: '#2e2a30', ice: '#b8dcef', rock: '#6a6460' };
 
 /* ------------------------------------------------------------------ */
 /* The world                                                           */
 /* ------------------------------------------------------------------ */
+
+/** Wreckage lies in fields with clean ground between. */
+const field = (x: number, y: number): number => Math.min(1, Math.max(0, vnoise(x, y, 74, 301) - 0.58) * 6 + 0.12);
 
 export class World3D {
   readonly root = new THREE.Group();
@@ -730,7 +645,7 @@ export class World3D {
 
   /** Trees, boulders, spires and fungi. */
   private nature(group: THREE.Group, gd: Ground3D, x0: number, y0: number, fine: boolean): void {
-    const trunks = new Inst(), broad = new Inst(), pines = new Inst(), bushes = new Inst(), rocks = new Inst(), spires = new Inst(), fungi = new Inst(), caps = new Inst();
+    const trunks = new Inst(), broad = new Inst(), pines = new Inst(), bushes = new Inst(), rocks = [new Inst(), new Inst(), new Inst()], spires = new Inst(), fungi = new Inst(), caps = new Inst();
     // Further out, fewer (bigger) trees, only the big boulders, and no shadows from them.
     const C = fine ? 4 : 8;
     for (let gy = 0; gy < BLOCK / C; gy++) {
@@ -749,7 +664,8 @@ export class World3D {
             const stone = z === ZONE.DUNES || z === ZONE.PASS || t === TER.SAND || t === TER.DUNE ? 'sandstone' : z === ZONE.ASH || z === ZONE.SCORCHED || z === ZONE.SPIRES || t === TER.BASALT ? 'basalt' : z === ZONE.FROST || t === TER.SNOW ? 'ice' : 'rock';
             const s = hb < 0.2 ? 1.6 + hb * 12 : 0.35 + hash2(tx, ty, 4) * 0.8;
             const c = new THREE.Color(STONE[stone]).multiplyScalar(0.85 + hash2(tx, ty, 5) * 0.3);
-            rocks.add(lx + 0.5, groundLevel(tx, ty) + s * 0.2, ly + 0.5, s * 1.1, s * 0.7, s, hash2(tx, ty, 6) * 6, c);
+            if (hb >= 0.2 && hash2(tx, ty, 163) > field(tx, ty) + 0.15) continue;
+            rocks[Math.floor(hash2(tx, ty, 164) * 3)].add(lx + 0.5, groundLevel(tx, ty) - s * 0.12, ly + 0.5, s * 1.1, s * (0.75 + hash2(tx, ty, 165) * 0.5), s, hash2(tx, ty, 6) * 6, c);
           } else if (o === OBS.ICE_SPIRE || o === OBS.SHARD) {
             if (hash2(tx, ty, 161) < 0.25) {
               const hh = gd.oh[q] * 0.5 * (0.7 + hash2(tx, ty, 7) * 0.6);
@@ -805,7 +721,7 @@ export class World3D {
     add(broad.mesh(GEO.broadleaf, this.mats.leaves));
     add(pines.mesh(GEO.pine, this.mats.leaves));
     add(bushes.mesh(GEO.bush, this.mats.leaves));
-    add(rocks.mesh(GEO.rock, this.mats.rock));
+    rocks.forEach((r, i) => add(r.mesh(scenery('rock', i), this.mats.scenery)));
     add(spires.mesh(GEO.spire, this.mats.crystal));
     add(fungi.mesh(GEO.cyl, this.mats.plain));
     add(caps.mesh(GEO.cap, this.mats.glow));
@@ -820,19 +736,27 @@ export class World3D {
         if (!m.inside(cx * CH, cy * CH)) continue;
         for (const pr of m.chunk(cx, cy).props) {
           if (pr.gone) continue;
-          const d = PROP3D[pr.kind];
-          if (!d || hash2(Math.floor(pr.x * 8), Math.floor(pr.y * 8), 97) > 0.45) continue;
+          const w = SCENERY[pr.kind], d = PROP3D[pr.kind];
+          if (!w && !d) continue;
+          if (hash2(Math.floor(pr.x * 8), Math.floor(pr.y * 8), 97) > (w?.share ?? 0.4) * field(pr.x, pr.y)) continue;
           const t = m.getTer(Math.floor(pr.x), Math.floor(pr.y));
           if (t === TER.ROAD || t === TER.METAL || t === TER.CONCRETE) continue;
-          let l = by.get(pr.kind);
-          if (!l) by.set(pr.kind, (l = new Inst()));
-          const s = pr.s * (pr.kind === 'skull' ? 1.3 : pr.kind === 'cactus' ? 1.2 : 1.1);
-          const tint = new THREE.Color(d.c).multiplyScalar(0.8 + (pr.v / 3) * 0.35);
+          const key = w ? `${pr.kind}|${pr.v % 3}` : pr.kind;
+          let l = by.get(key);
+          if (!l) by.set(key, (l = new Inst()));
+          const s = pr.s * (w?.s ?? 1.1);
+          const tint = new THREE.Color((w ?? d).c).multiplyScalar(0.8 + (pr.v / 3) * 0.35);
           l.add(pr.x - x0, groundLevel(pr.x, pr.y) - 0.05, pr.y - y0, s, s, s, pr.rot, tint);
         }
       }
     }
     for (const [k, l] of by) {
+      const [name, v] = k.split('|');
+      if (v !== undefined) {
+        const im = l.mesh(scenery(name, +v), this.mats.scenery);
+        if (im) group.add(im);
+        continue;
+      }
       let g = propGeo.get(k);
       if (!g) {
         g = PROP3D[k].g();
@@ -848,6 +772,6 @@ export class World3D {
 
 const SHARED = new Set<THREE.BufferGeometry>(Object.values(GEO));
 function isShared(g: THREE.BufferGeometry): boolean {
-  return SHARED.has(g) || [...propGeo.values()].includes(g);
+  return SHARED.has(g) || isScenery(g) || [...propGeo.values()].includes(g);
 }
 

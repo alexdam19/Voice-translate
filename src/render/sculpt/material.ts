@@ -139,8 +139,9 @@ export function surfaceMaterial(o: SurfaceOpts = {}): SurfaceMaterial {
     Object.assign(s.uniforms, m.u, {
       uPatA: { value: a }, uPatB: { value: b }, uScale: { value: o.scale ?? 1.4 }, uBump: { value: o.bump ?? 1 }, uDirt: { value: o.dirt ?? 0.35 }, uDirtCol: { value: new THREE.Color(o.dirtColor ?? '#6a5238') },
     });
-    let v = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 surf; varying vec4 vSurf; varying vec3 vRest; varying float vFlash; varying vec3 vRestN;\nflat varying float vPat;\n#ifdef USE_INSTANCING_COLOR\nvarying vec3 vTint;\n#endif')
+    let v = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 surf; varying vec4 vSurf; varying vec3 vRest; varying float vFlash; varying vec3 vRestN;\nflat varying float vPat;\nvarying vec3 vTint;')
       .replace('#include <color_vertex>', `#include <color_vertex>\nvColor.rgb *= vColor.rgb; vSurf = vec4(surf.xyz, floor(surf.w * 255.0 / 16.0 + 0.5)); vPat = vSurf.w; vRest = position; vRestN = normal; vFlash = ${o.instanced ? 'iAnim.z' : '0.0'};
+vTint = vec3(1.0);
 #ifdef USE_INSTANCING_COLOR
 vColor.rgb = color.rgb * color.rgb;\nvTint = instanceColor.xyz;\n#endif`);
     if (o.instanced) v = patchBones(v, true);
@@ -148,9 +149,7 @@ vColor.rgb = color.rgb * color.rgb;\nvTint = instanceColor.xyz;\n#endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec4 vSurf; varying vec3 vRest; varying vec3 vRestN; varying float vFlash;
 flat varying float vPat;
-#ifdef USE_INSTANCING_COLOR
 varying vec3 vTint;
-#endif
 uniform sampler2D uPatA; uniform sampler2D uPatB; uniform float uScale, uBump, uDirt, uGlow, uFlash; uniform vec3 uDirtCol;
 float pat(vec2 q, float t) {
   if (t < 4.5) { vec4 A = texture2D(uPatA, q); return t < 1.5 ? A.x : t < 2.5 ? A.y : t < 3.5 ? A.z : A.w; }
@@ -158,9 +157,7 @@ float pat(vec2 q, float t) {
 }
 float gPat = 0.5; float gGrime = 0.5;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-#ifdef USE_INSTANCING_COLOR
 diffuseColor.rgb *= vTint;
-#endif
 {
   vec3 w = pow(abs(normalize(vRestN)), vec3(4.0)); w /= w.x + w.y + w.z; vec3 q = vRest * uScale; float t = vPat;
   if (t < 0.5) gPat = 0.5; else gPat = w.x * pat(q.zy, t) + w.y * pat(q.xz, t) + w.z * pat(q.xy, t);
@@ -191,9 +188,6 @@ diffuseColor.rgb *= vTint;
   }
 }`)
       .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += vColor.rgb * vSurf.z * uGlow;
-#ifdef USE_INSTANCING_COLOR
-totalEmissiveRadiance += vec3(0.0) * vTint;
-#endif
 totalEmissiveRadiance += vec3(1.0, 0.75, 0.6) * max(vFlash, uFlash) * 0.6;`);
   };
   m.customProgramCacheKey = () => `surf${o.instanced ? 'i' : ''}`;

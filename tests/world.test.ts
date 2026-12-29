@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAP_SIZE } from '../src/shared/constants';
 import { craterZone, DIVOT, LOCATIONS, locationById, WORLD_KM } from '../src/shared/crater';
-import { CH, OBS, TER, TRACTION, ZONE } from '../src/shared/map';
+import { CH, OBS, TER, TRACTION, ZONE, type Building } from '../src/shared/map';
 import { generateWorld, HANGAR, threatAt, threatTier } from '../src/shared/mapgen';
 import { circleBlocked, findPath, losClear, moveCircle } from '../src/shared/motion';
 import { FORWARD } from '../src/shared/compound';
@@ -155,22 +155,27 @@ describe('buildings', () => {
   it('registers every building in a town: roofed ones solid, the ones a highway cuts through left as ruins', () => {
     const g = game(777);
     const m = g.map;
-    // A town a highway runs through (the minor places appear as you travel: look round the Crater for one).
-    const roadThrough = (r: { x: number; y: number; r: number }): boolean => {
-      for (let a = 0; a < Math.PI * 2; a += 0.3) for (let d = 0; d < r.r; d += 6) if (m.getTer(Math.floor(r.x + Math.cos(a) * d), Math.floor(r.y + Math.sin(a) * d)) === TER.ROAD) return true;
-      return false;
-    };
-    let reg = g.gen.regions.find((r) => r.kind === 'town' && roadThrough(r));
-    for (let k = 0; k < 400 && !reg; k++) {
-      g.gen.focus(MAP_SIZE * (0.15 + 0.7 * ((k * 0.7549) % 1)), MAP_SIZE * (0.15 + 0.7 * ((k * 0.5698) % 1)));
-      reg = g.gen.regions.find((r) => r.kind === 'town' && roadThrough(r));
+    // The towns, found by asking what's at points all over the Crater (minor places aren't in the list of regions).
+    const towns = new Map<string, { x: number; y: number }>();
+    for (let k = 0; k < 6000 && towns.size < 60; k++) {
+      const r = g.gen.regionAt(MAP_SIZE * (0.1 + 0.8 * ((k * 0.7549) % 1)), MAP_SIZE * (0.1 + 0.8 * ((k * 0.5698) % 1)));
+      if (r?.kind === 'town') towns.set(`${r.x},${r.y}`, r);
     }
-    if (!reg) throw new Error('no town found');
-    const seen = new Map<string, { x0: number; y0: number; x1: number; y1: number; style: string }>();
-    for (let cy = Math.floor((reg.y - 200) / CH); cy <= Math.floor((reg.y + 200) / CH); cy++) {
-      for (let cx = Math.floor((reg.x - 200) / CH); cx <= Math.floor((reg.x + 200) / CH); cx++) {
-        for (const b of m.chunk(cx, cy).buildings) seen.set(b.key, b);
+    expect(towns.size).toBeGreaterThan(5);
+    const buildingsOf = (r: { x: number; y: number }): Map<string, Building> => {
+      const seen = new Map<string, Building>();
+      for (let cy = Math.floor((r.y - 200) / CH); cy <= Math.floor((r.y + 200) / CH); cy++) {
+        for (let cx = Math.floor((r.x - 200) / CH); cx <= Math.floor((r.x + 200) / CH); cx++) {
+          for (const b of m.chunk(cx, cy).buildings) seen.set(b.key, b);
+        }
       }
+      return seen;
+    };
+    // The one a highway runs through.
+    let seen = new Map<string, Building>();
+    for (const r of towns.values()) {
+      seen = buildingsOf(r);
+      if ([...seen.values()].some((b) => b.style === 'ruin')) break;
     }
     const all = [...seen.values()];
     const shops = all.filter((b) => b.style !== 'ruin');

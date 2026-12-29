@@ -201,6 +201,11 @@ export class Sculpt {
     return this;
   }
 
+  /** Every joint, in order. */
+  joints(): THREE.Object3D[] {
+    return this.bones.map((_, i) => this.joint(i));
+  }
+
   joint(b: number): THREE.Object3D {
     return this.bones[b].o;
   }

@@ -3,10 +3,12 @@ import { ENEMIES } from '../../game/enemyDefs';
 import type { FxEvent, Game } from '../../game/game';
 import type { Tank } from '../../game/tank';
 import { ZONES } from '../../shared/zones';
-import { archFor, lookFor } from '../px/creatures2d';
+import { archFor } from '../px/creatures2d';
 import { groundLevel } from '../px/terrain2d';
 import { hash2 } from '../px/pixels';
-import { Creatures3D, type CreatureDraw } from './creatures';
+import type { Act, Kit } from '../creature3d/people';
+import type { Resident } from '../../game/systems/compound';
+import { Crowd, ownSpec, type CrowdDraw } from './crowd';
 import { buildShip, poseShip, shipKey, type ShipModel } from './ship';
 import { glowTex, puffTex } from './textures';
 import { World3D } from './world';
@@ -97,6 +99,29 @@ interface Puff {
 
 const lin = (hex: string): THREE.Color => new THREE.Color(hex);
 
+/** One of our people, as the crowd wants them. */
+const WEAR: Record<Kit, string> = { crew: '#4a5a6a', soldier: '#56603f', officer: '#28303c', medic: '#6a8a8a', engineer: '#3a4a66', cook: '#8a8a90', scientist: '#5a6a7a', robot: '#9a9080' };
+const person = (kit: Kit, look: number, act: Act): Pick<CrowdDraw, 'kind' | 'person'> => ({ kind: '', person: { kit, look, body: WEAR[kit], act } });
+const RES_KIT: Record<Resident['kind'], Kit> = { civ: 'crew', trader: 'crew', mech: 'engineer', guard: 'soldier', worker: 'engineer', soldier: 'soldier', officer: 'officer', signal: 'engineer', pilot: 'crew', sentry: 'soldier', rifle: 'soldier' };
+const OLIVE = { body: '#5a6a3a', dark: '#2c3220', accent: '#8a8468', glow: '#40c0ff' };
+const ALLY: Record<string, { len: number; spec?: ReturnType<typeof ownSpec> }> = {
+  marine: { len: 1.95 },
+  heavy: { len: 2.6, spec: ownSpec({ rig: 'biped', build: 'hulk', head: 'visor', armor: 'heavy', weapon: 'cannon', body: '#56603f', dark: '#2a3024', accent: '#7a7e6a', glow: '#40e0ff' }) },
+  dragon: { len: 22, spec: ownSpec({ rig: 'dragon', body: '#3a5a6a', dark: '#1c2c36', accent: '#c8a050', glow: '#60d0ff' }) },
+  mech: { len: 7, spec: ownSpec({ rig: 'mech', ...OLIVE }) },
+  buggy: { len: 5, spec: ownSpec({ rig: 'vehicle', veh: 'buggy', ...OLIVE }) },
+  minitank: { len: 8, spec: ownSpec({ rig: 'vehicle', veh: 'tank', ...OLIVE }) },
+  jet: { len: 12, spec: ownSpec({ rig: 'rotor', rotor: 'reaver', body: '#5a6a78', dark: '#2a323a', accent: '#8a98a4', glow: '#60d0ff' }) },
+  drone: { len: 2.4, spec: ownSpec({ rig: 'rotor', rotor: 'drone', body: '#5a6a78', dark: '#2a323a', accent: '#8a98a4', glow: '#60d0ff' }) },
+};
+const GARRISON: Record<string, { len: number; spec: ReturnType<typeof ownSpec> }> = {
+  walker: { len: 10, spec: ownSpec({ rig: 'mech', ...OLIVE, body: '#5e6450' }) },
+  mech: { len: 5.5, spec: ownSpec({ rig: 'mech', ...OLIVE, body: '#6a6446' }) },
+  tank: { len: 9.6, spec: ownSpec({ rig: 'vehicle', veh: 'tank', ...OLIVE }) },
+  apc: { len: 8.4, spec: ownSpec({ rig: 'vehicle', veh: 'truck', ...OLIVE }) },
+};
+const ELITE = new THREE.Color(1.35, 0.95, 1.5);
+
 export class Cabin3D {
   readonly canvas: HTMLCanvasElement;
   private r: THREE.WebGLRenderer;
@@ -119,7 +144,7 @@ export class Cabin3D {
   private chevrons: THREE.InstancedMesh;
   private pillar: THREE.Mesh;
   private world: World3D | null = null;
-  private creatures = new Creatures3D();
+  private creatures = new Crowd();
   private compound = new Compound3D();
   private ships = new Map<number, ShipModel>();
   private tracers: THREE.InstancedMesh;
@@ -152,12 +177,12 @@ export class Cabin3D {
     this.r.toneMapping = THREE.ACESFilmicToneMapping;
     this.r.toneMappingExposure = 1.05;
     this.r.shadowMap.enabled = true;
-    this.r.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.r.shadowMap.type = THREE.PCFShadowMap;
     this.scene.fog = new THREE.FogExp2('#a0a8b0', 0.0009);
     // Sky dome.
     this.skyU = {
       top: { value: lin('#4a78b8') }, horizon: { value: lin('#c8d4dc') }, ground: { value: lin('#4a4238') },
-      sunDir: { value: new THREE.Vector3(-0.55, 0.5, -0.66).normalize() }, sunCol: { value: lin('#fff2d0') },
+      sunDir: { value: new THREE.Vector3(-0.66, 0.36, -0.52).normalize() }, sunCol: { value: lin('#fff2d0') },
       time: { value: 0 }, cloud: { value: 0.5 }, storm: { value: 0 },
     };
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(8000, 32, 16), new THREE.ShaderMaterial({ uniforms: this.skyU, vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false, fog: false }));
@@ -171,16 +196,18 @@ export class Cabin3D {
     this.scene.add(this.skirt);
     // Sun and sky light.
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(navigator.maxTouchPoints > 0 ? 2048 : 3072, navigator.maxTouchPoints > 0 ? 2048 : 3072);
     const sc = this.sun.shadow.camera;
-    sc.left = -260;
-    sc.right = 260;
-    sc.top = 260;
-    sc.bottom = -260;
+    sc.left = -190;
+    sc.right = 190;
+    sc.top = 190;
+    sc.bottom = -190;
     sc.near = 10;
     sc.far = 1400;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.6;
+    sc.updateProjectionMatrix();
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.25;
+    this.sun.shadow.radius = 2.2;
     this.scene.add(this.sun, this.sun.target, this.hemi);
     for (let i = 0; i < 2; i++) {
       const s = new THREE.SpotLight('#fff0c8', 0, 420, 0.42, 0.55, 1.2);
@@ -529,14 +556,13 @@ export class Cabin3D {
       if (arch === 'entity') z -= 0.3;
       const moving = Math.hypot(e.vx, e.vy);
       const rot = moving > 0.2 ? Math.atan2(e.vy, e.vx) : e.face ?? 0;
-      const d: CreatureDraw = {
-        arch, x: e.x, y: e.y, z, rot, len, t: e.anim + e.id * 0.37, gait: Math.min(1, moving / Math.max(1, e.speed)),
-        body: new THREE.Color(def?.color ?? '#8a7a6a'), eye: new THREE.Color(e.boss ? '#ff40ff' : e.elite ? '#ffd040' : '#ff4020').multiplyScalar(2),
-        flash: e.hitFlash > 0, look: lookFor(e.kind, def?.faction),
+      const big = e.boss || e.titan || e.colossus ? 1 : 1.35;
+      this.creatures.add({
+        kind: e.kind, def, x: e.x, y: e.y, z, rot, len: len * big, phase: moving > 0.2 || e.flying ? e.anim * 0.9 + e.id * 0.37 : e.id * 0.37,
         // Mid-blow for a moment after each attack; anything on your hull keeps at it.
         atk: e.latch ? (v.time * 1.4 + e.id * 0.37) % 1 : (e.atkT ?? 9) < 0.6 ? (e.atkT ?? 9) / 0.6 : 0,
-      };
-      this.creatures.add(d, this.ox, this.oz, dist > 140 + len * 10);
+        flash: e.hitFlash > 0, tint: e.elite && !e.boss ? ELITE : undefined,
+      }, this.ox, this.oz, dist < 110 + len * 10);
       if (dist < 700 && nr < 2000 && !e.latch) {
         const rs = Math.max(1.2, len * 0.6);
         m4.compose(new THREE.Vector3(e.x - this.ox, groundLevel(e.x, e.y) + 0.15, e.y - this.oz), new THREE.Quaternion(), new THREE.Vector3(rs, 1, rs));
@@ -547,22 +573,17 @@ export class Cabin3D {
     this.rings.instanceMatrix.needsUpdate = true;
     for (const a of g.allies) {
       if (Math.hypot(a.x - ex, a.y - ey) > 1400) continue;
-      const arch = a.kind === 'dragon' ? 'dragon' : a.kind === 'mech' ? 'bot' : a.kind === 'buggy' || a.kind === 'minitank' ? 'vehicle' : a.kind === 'jet' || a.kind === 'drone' ? 'flyer' : a.kind === 'mine' ? null : 'humanoid';
-      if (!arch) continue;
-      const len = a.kind === 'dragon' ? 22 : a.kind === 'mech' ? 7 : a.kind === 'minitank' ? 8 : a.kind === 'buggy' ? 5 : a.kind === 'jet' ? 12 : a.kind === 'drone' ? 2.4 : 1.9;
+      if (a.kind === 'mine') continue;
+      const m = ALLY[a.kind] ?? ALLY.marine;
       const z = groundLevel(a.x, a.y) + (a.z > 0.5 || a.kind === 'jet' || a.kind === 'drone' ? 10 + a.z * 4 : 0);
-      this.creatures.add({
-        arch, x: a.x, y: a.y, z, rot: a.rot, len, t: a.anim, gait: 1, body: new THREE.Color(a.kind === 'marine' || a.kind === 'heavy' ? '#56603f' : '#4a6a8a'),
-        eye: new THREE.Color('#40c0ff').multiplyScalar(2), flash: false, look: '',
-      }, this.ox, this.oz);
+      this.creatures.add({ ...(m.spec ? { kind: `ally_${a.kind}`, spec: m.spec } : person('soldier', a.id % 3, 'walk')), x: a.x, y: a.y, z, rot: a.rot, len: m.len, phase: a.anim * 0.9 }, this.ox, this.oz, Math.hypot(a.x - ex, a.y - ey) < 160);
     }
     // People on your deck: the nests' soldiers (aiming when there's anything near), deckhands walking their beats.
     {
-      const threat = g.enemies.some((e) => e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) < 400);
+      const own = v.dist < 200;
       for (const [i, pt] of ship.posts.entries()) {
         const w = p.toWorld(pt.lx, pt.lz);
-        this.creatures.add({ arch: 'humanoid', x: w.x, y: w.y, z: base + H + 0.2, rot: p.rot + pt.face, len: 1.85, t: v.time + i, gait: 0, body: new THREE.Color('#56603f'), eye: new THREE.Color('#000000'), flash: false, look: '' }, this.ox, this.oz);
-        void threat;
+        this.creatures.add({ ...person('soldier', i % 3, 'guard'), x: w.x, y: w.y, z: base + H + 0.2, rot: p.rot + pt.face, len: 1.9, phase: v.time * 0.12 + i * 0.3 }, this.ox, this.oz, own);
       }
       ship.beats.forEach((b, i) => {
         const len = Math.hypot(b.bx - b.ax, b.bz - b.az) || 1;
@@ -572,26 +593,22 @@ export class Cabin3D {
         const w = p.toWorld(lx, lz);
         const dir = Math.atan2(b.bz - b.az, b.bx - b.ax) + (ph < 1 ? 0 : Math.PI);
         // The first few are the builder robots: steel and brass, a boiler glowing through the visor.
-        const robot = i < g.robots;
-        this.creatures.add({ arch: 'humanoid', x: w.x, y: w.y, z: base + H + 0.2, rot: p.rot + dir, len: robot ? 1.6 : 1.8, t: v.time * 1.3 + i, gait: 0.6, body: new THREE.Color(robot ? '#9a8a60' : ['#4a5a6a', '#8a6a3a', '#5a4a6a'][i % 3]), eye: new THREE.Color(robot ? '#ffa030' : '#000000').multiplyScalar(robot ? 2 : 1), flash: false, look: '' }, this.ox, this.oz);
+        this.creatures.add({ ...person(i < g.robots ? 'robot' : i % 3 === 1 ? 'engineer' : 'crew', i % 3, 'walk'), x: w.x, y: w.y, z: base + H + 0.2, rot: p.rot + dir, len: 1.85, phase: v.time * 0.95 + i * 0.3 }, this.ox, this.oz, own);
       });
     }
     // The base's garrison and residents.
     for (const r of g.compound.people) {
-      if (Math.hypot(r.x - ex, r.y - ey) > 500) continue;
+      const dist = Math.hypot(r.x - ex, r.y - ey);
+      if (dist > 600) continue;
       const moving = r.walking ? Math.atan2(r.ty - r.y, r.tx - r.x) : r.face < 0 ? Math.PI : 0;
-      this.creatures.add({ arch: 'humanoid', x: r.x, y: r.y, z: groundLevel(r.x, r.y), rot: moving, len: 1.85, t: r.anim, gait: r.walking ? ((r.dodge ?? 0) > 0 ? 1.4 : 0.7) : 0, body: new THREE.Color(r.uniform || '#56603f'), eye: new THREE.Color('#000000'), flash: false, look: '' }, this.ox, this.oz);
+      this.creatures.add({ ...person(RES_KIT[r.kind], r.skin % 3, r.walking ? 'walk' : RES_KIT[r.kind] === 'soldier' ? 'guard' : 'talk'), x: r.x, y: r.y, z: groundLevel(r.x, r.y), rot: moving, len: 1.85, phase: r.walking ? r.anim * 0.9 : v.time * 0.12 + r.skin * 0.21 }, this.ox, this.oz, dist < 120);
     }
     // Its war machines: the walkers and mechs striding their beats, the patrol tanks and the APC.
     for (const m of g.compound.machines) {
-      if (Math.hypot(m.x - ex, m.y - ey) > 1200) continue;
-      const legs = m.kind === 'walker' || m.kind === 'mech';
-      this.creatures.add({
-        arch: legs ? 'bot' : 'vehicle', x: m.x, y: m.y, z: groundLevel(m.x, m.y), rot: legs && m.hold > 0 ? m.aim : m.rot,
-        len: m.kind === 'walker' ? 10 : m.kind === 'mech' ? 5.5 : m.kind === 'tank' ? 9.6 : 8.4, t: m.anim, gait: m.speed > 0.2 ? 0.8 : 0,
-        body: new THREE.Color(m.kind === 'mech' ? '#6a6446' : m.kind === 'walker' ? '#5e6450' : '#5a6a3a'), eye: new THREE.Color(legs ? '#6ad0e0' : '#000000').multiplyScalar(legs ? 2 : 1),
-        flash: false, look: '',
-      }, this.ox, this.oz);
+      const dist = Math.hypot(m.x - ex, m.y - ey);
+      if (dist > 1200) continue;
+      const legs = m.kind === 'walker' || m.kind === 'mech', o = GARRISON[m.kind] ?? GARRISON.tank;
+      this.creatures.add({ kind: `base_${m.kind}`, spec: o.spec, x: m.x, y: m.y, z: groundLevel(m.x, m.y), rot: legs && m.hold > 0 ? m.aim : m.rot, len: o.len, phase: m.speed > 0.2 ? m.anim * 0.5 : 0 }, this.ox, this.oz, dist < 260);
     }
     this.creatures.end();
     // Shots in flight.
@@ -662,7 +679,7 @@ export class Cabin3D {
     // Shadows cover the ground round what you're looking at.
     const fwd = new THREE.Vector3();
     this.cam.getWorldDirection(fwd);
-    const focus = this.cam.position.clone().add(fwd.multiplyScalar(v.dist > 0 ? v.dist * 0.6 : 140));
+    const focus = this.cam.position.clone().add(fwd.multiplyScalar(v.dist > 0 ? v.dist * 0.6 : 120));
     focus.y = base;
     const sd = this.skyU.sunDir.value as THREE.Vector3;
     this.sun.position.copy(focus).add(sd.clone().multiplyScalar(700));
@@ -709,19 +726,20 @@ export class Cabin3D {
       const fogC = lin(fog).lerp(lin('#5a5e66'), storm * 0.5);
       const top = lin(sky).lerp(lin('#2a5aa8'), 0.45).lerp(lin('#3a3e46'), storm * 0.7);
       (this.skyU.top.value as THREE.Color).copy(top);
-      (this.skyU.horizon.value as THREE.Color).copy(lin(sky).lerp(fogC, 0.5));
+      (this.skyU.horizon.value as THREE.Color).copy(lin(sky).lerp(fogC, 0.5).lerp(lin('#ffc890'), 0.45 * (1 - storm)));
       (this.skyU.ground.value as THREE.Color).copy(lin(sky).lerp(fogC, 0.65));
-      (this.skyU.sunCol.value as THREE.Color).copy(lin(sun));
+      (this.skyU.sunCol.value as THREE.Color).copy(lin(sun).lerp(lin('#ffb060'), 0.6));
       this.skyU.storm.value = storm;
       this.skyU.cloud.value = key === 'verdant' ? 0.55 : key === 'dunes' ? 0.15 : key === 'frost' ? 0.7 : 0.4;
-      (this.scene.fog as THREE.FogExp2).color.copy(lin(sky).lerp(fogC, 0.65));
+      (this.scene.fog as THREE.FogExp2).color.copy(lin(sky).lerp(fogC, 0.65).lerp(lin('#e8b888'), 0.4 * (1 - storm)));
       this.fogBase = (key === 'ash' ? 0.0024 : key === 'lake' ? 0.002 : key === 'dunes' || key === 'pass' ? 0.0017 : 0.0015) * (1 + storm * 3);
-      this.sun.color.copy(lin(sun));
-      this.sun.intensity = 2.6 * (1 - storm * 0.6);
+      // Golden hour: the low sun burns warm whatever the country, the sky fills the shadows blue.
+      this.sun.color.copy(lin(sun).lerp(lin('#ffb060'), 0.55));
+      this.sun.intensity = 5 * (1 - storm * 0.6);
       this.hemi.color.copy(lin(sky));
       this.hemi.groundColor.copy(lin(ground));
-      this.hemi.intensity = 1.1;
-      (this.rim.material as THREE.MeshBasicMaterial).color.copy(lin('#3a3430').lerp(lin(fog), 0.55));
+      this.hemi.intensity = 0.6;
+      (this.rim.material as THREE.MeshBasicMaterial).color.copy(lin('#4a3a34').lerp(fogC, 0.5).lerp(lin('#e0a070'), 0.45 * (1 - storm)));
       (this.skirt.material as THREE.MeshStandardMaterial).color.copy(lin(ground).lerp(lin(sky), 0.25));
       // Image-based light from this sky: metal reflects it, everything picks up its tint in the shadows.
       try {
@@ -734,7 +752,7 @@ export class Cabin3D {
         this.envRT?.dispose();
         this.envRT = rt;
         this.scene.environment = rt.texture;
-        this.scene.environmentIntensity = 0.55;
+        this.scene.environmentIntensity = 0.42;
       } catch {
         this.scene.environment = null;
       }
