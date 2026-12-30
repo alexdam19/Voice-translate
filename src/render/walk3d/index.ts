@@ -4,10 +4,13 @@ import type { CrewMember } from '../../game/crew';
 import { TITAN_LIFTS } from '../../game/defs';
 import type { Game } from '../../game/game';
 import { compIndex } from '../../game/systems/titan';
-import { Crowd, ownSpec } from '../cabin3d/crowd';
+import { Crowd, ownSpec, type CrowdDraw } from '../cabin3d/crowd';
 import { studio } from '../creature3d';
 import type { Built } from '../creature3d/kit';
-import { lookOf, PERSON_H, personModel, posePerson, type Act as Pose, type Kit, type Look } from '../creature3d/people';
+import { loopOf, strideOf, type Gait } from '../creature3d/motion';
+import { Actor, Lever, Me, type Self } from './bodies';
+import { toolsReady } from './tools';
+import { lookOf, PERSON_H, personModel, type Act as Pose, type Kit, type Look } from '../creature3d/people';
 import { buildRig } from '../creature3d/rigs';
 import { surfaceMaterial } from '../sculpt/material';
 import { FITS, fitting, isMade } from './kit';
@@ -41,6 +44,8 @@ export interface Hand {
   height: number;
   body: string;
   look: number;
+  /** Their stride, by the ground they've covered. */
+  gait?: Gait;
 }
 
 export interface Blaze {
@@ -51,14 +56,17 @@ export interface Blaze {
   size: number;
 }
 
+/** One of a few faces for each trade and set of clothes (near and far alike, so nobody changes as you come up). */
+const faceOf = (h: Hand): number => (h.look % 3) + h.kit.length * 5 + (h.body.charCodeAt(2) % 5) * 3;
+
 const KIT_OF: Record<Job, Kit> = { work: 'crew', gun: 'soldier', soldier: 'soldier', engine: 'engineer', console: 'crew', medic: 'medic', cook: 'cook', weld: 'engineer', haul: 'crew', mechanic: 'engineer', build: 'engineer', sleep: 'crew', eat: 'crew', idle: 'crew', drill: 'engineer', hose: 'engineer', pump: 'engineer', fix: 'engineer', carry: 'crew' };
 const WEAR: Record<Kit, string[]> = { crew: ['#4a5e74', '#6a5a44', '#4c6450'], soldier: ['#56603f', '#4e5844', '#5e5a40'], officer: ['#28303c', '#3a2830', '#2a3a34'], medic: ['#6a9494', '#7a9a8a', '#6a8aa0'], engineer: ['#3e5070', '#8a5a2c', '#5a5048'], cook: ['#a8a8a8', '#b0a898', '#9aa4a8'], scientist: ['#6a7a8a', '#7a6a8a', '#6a8a84'], robot: ['#a89878', '#8a9298', '#a86a40'] };
 /** What someone does when there's no place made for it. */
 const LOOSE: Record<Job, Pose> = { work: 'clip', gun: 'guard', soldier: 'guard', engine: 'wrench', console: 'clip', medic: 'clip', cook: 'stand', weld: 'weld', haul: 'lift', mechanic: 'wrench', build: 'weld', sleep: 'stand', eat: 'stand', idle: 'stand', drill: 'drill', hose: 'hose', pump: 'pump', fix: 'weld', carry: 'carry' };
 /** The places each job would sooner be. */
 const WANT: Record<Job, Pose[]> = {
-  work: ['wrench', 'clip', 'console', 'hammer', 'pump'], gun: ['guard'], soldier: ['guard'], engine: ['wrench', 'pump', 'console', 'clip'], console: ['console', 'clip'], medic: ['clip', 'cook'], cook: ['cook', 'clip'], weld: ['hammer', 'wrench', 'pump'], haul: ['lift', 'clip'], mechanic: ['wrench', 'hammer', 'weld', 'pump'],
-  build: [], sleep: ['sleep'], eat: ['eat', 'sit'], idle: ['sit', 'lift', 'walk', 'eat', 'clip', 'hammer', 'stand', 'guard', 'cook', 'console'], drill: ['drill', 'pump'], hose: [], pump: [], fix: [], carry: [],
+  work: ['wrench', 'clip', 'console', 'hammer', 'pump', 'tend', 'plot', 'write'], gun: ['guard'], soldier: ['guard'], engine: ['wrench', 'pump', 'console', 'clip', 'tend'], console: ['console', 'plot', 'steer', 'write', 'clip'], medic: ['clip', 'write', 'tend'], cook: ['cook', 'tend', 'clip'], weld: ['hammer', 'wrench', 'pump', 'tend'], haul: ['lift', 'clip'], mechanic: ['wrench', 'hammer', 'weld', 'tend', 'pump'],
+  build: [], sleep: ['sleep'], eat: ['eat', 'sit'], idle: ['sit', 'curl', 'jog', 'punch', 'write', 'eat', 'clip', 'tend', 'plot', 'lift', 'hammer', 'stand', 'guard', 'cook', 'console'], drill: ['drill', 'pump'], hose: [], pump: [], fix: [], carry: [],
 };
 /** The ship's own hands in its own spaces: who, and how many. */
 const HANDS: Record<string, [Kit, number]> = { comms: ['crew', 3], charts: ['officer', 1], ready: ['soldier', 2], servers: ['scientist', 1], lounge: ['crew', 3], stores: ['robot', 1], gym: ['soldier', 4], bar: ['crew', 3], garden: ['scientist', 1], games: ['crew', 2], cabins: ['crew', 3], laundry: ['robot', 1], class: ['soldier', 3], armoury: ['soldier', 2], shop: ['engineer', 2], parts: ['robot', 1], vehicles: ['engineer', 2], ammo: ['soldier', 1], tanks: ['engineer', 1], boilers: ['engineer', 2], turbines: ['engineer', 2], pumps: ['robot', 1], switch: ['engineer', 1] };
@@ -138,13 +146,8 @@ interface Built3 {
   sets: { im: THREE.InstancedMesh; all: THREE.Matrix4[] }[];
   /** Bulkheads: 1 between a cell and the next to starboard, 2 between it and the next aft. */
   walls: Uint8Array;
-}
-interface Actor {
-  root: THREE.Group;
-  joints: THREE.Object3D[];
-  mesh: THREE.SkinnedMesh;
-  built: Built;
-  key: string;
+  /** The pumps' handles. */
+  levers: Lever[];
 }
 interface Puff {
   s: THREE.Sprite;
@@ -180,7 +183,15 @@ export class Walk3D {
   private sun = new THREE.SpotLight('#ffe2b8', 0, 16, 1.05, 0.6, 1.4);
   private hemi = new THREE.HemisphereLight('#ffe8cc', '#4a3c34', 0.5);
   private crowd = new Crowd();
-  private actors: Actor[] = [];
+  private actors = new Map<string, Actor>();
+  private frame = 0;
+  /** You, seen from inside your own head; on the roof, over the picture of the world. */
+  readonly self = new Me();
+  private over: THREE.Scene | null = null;
+  /** How far the detail is let go to keep the pace: 0 everything, up to 4 (whoever watches the clock sets it). */
+  level = 0;
+  /** How long a frame may spend making new models (milliseconds). */
+  slice = 2.5;
   private machines: { b: Built; x: number; z: number; rot: number; len: number }[] = [];
   private seats = new Map<string, Station>();
   private spots = new Map<number, { x: number; z: number; rot: number; y: number }>();
@@ -210,7 +221,7 @@ export class Walk3D {
     this.scene.environmentIntensity = 0.42;
     this.scene.fog = new THREE.FogExp2('#1c1612', 0.012);
     this.scene.add(this.hemi, this.sun, this.sun.target, this.crowd.root);
-    for (let i = 0; i < (this.low ? 5 : 9); i++) {
+    for (let i = 0; i < (this.low ? 4 : 7); i++) {
       const l = new THREE.PointLight('#ffffff', 0, 9.5, 1.5);
       this.lights.push({ l, want: null, k: 0 });
       this.scene.add(l);
@@ -264,7 +275,11 @@ export class Walk3D {
       if (performance.now() - t < ms) fitting(k, c);
       else left++;
     }
-    return want.length ? 1 - left / want.length : 1;
+    // Then you, and the tools people use, so neither has to be made while you walk.
+    let mine = 0;
+    while (performance.now() - t < ms && (mine = this.self.ready(8) ? 1 : 0) && !toolsReady());
+    if (!mine || !toolsReady()) left++;
+    return 1 - left / (want.length + 1);
   }
 
   private wants(b: Built3): string[] {
@@ -286,7 +301,7 @@ export class Walk3D {
     if (!b || b.version !== version) {
       if (b) this.scene.remove(b.root);
       const plan = planDeck(p, deck), fit = fitOut(plan);
-      b = { plan, fit, root: new THREE.Group(), boxes: [...wallBoxes(plan), ...fit.boxes], version, sets: [], walls: new Uint8Array(plan.cols * plan.rows) };
+      b = { plan, fit, root: new THREE.Group(), boxes: [...wallBoxes(plan), ...fit.boxes], version, sets: [], walls: new Uint8Array(plan.cols * plan.rows), levers: [] };
       for (const e of plan.edges) if (e.kind === 'wall' || e.kind === 'window') {
         const z = e.ax === 'z', c = z ? Math.round(e.x / CELL + plan.cols / 2) - 1 : Math.floor(e.x / CELL + plan.cols / 2), r = z ? Math.floor(e.z / CELL) : Math.round(e.z / CELL) - 1;
         if (c >= 0 && r >= 0 && c < plan.cols && r < plan.rows) b.walls[r * plan.cols + c] |= z ? 1 : 2;
@@ -399,6 +414,11 @@ export class Walk3D {
       im.frustumCulled = false;
       b.sets.push({ im, all: ms });
       b.root.add(im);
+    }
+    for (const q of fit.puts) if (q.kind === 'pump') {
+      const c = Math.cos(q.rot), s = Math.sin(q.rot), l = new Lever(q.x + c * 0.5 + s * 0.3, q.y + 0.75, q.z + s * 0.5 - c * 0.3, q.rot);
+      b.levers.push(l);
+      b.root.add(l.mesh);
     }
     // Glass: the country going by, and a pane with the room in it.
     if (glassAt.length) {
@@ -552,12 +572,15 @@ void main() { float s = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv
         taken.add(had);
         return had;
       }
-      let best: Station | undefined, bs = Infinity;
+      let best: Station | undefined, bs = Infinity, who = 0;
+      for (let i = 0; i < key.length; i++) who = (who * 31 + key.charCodeAt(i)) % 9973;
       for (const s of st) {
         if (s.bay !== bay || taken.has(s)) continue;
         const k = WANT[job].indexOf(s.pose);
         if (k < 0) continue;
-        const d = k * 3 + Math.hypot(s.x - x, s.z - z) * 0.4;
+        // Off watch, everyone has something they'd sooner do; at work, mostly the job in hand.
+        const mine = hash(who * 7 + k * 13.7);
+        const d = (job === 'idle' ? mine * 24 : k * 1.5 + mine * 7) + Math.hypot(s.x - x, s.z - z) * 0.4;
         if (d < bs) {
           bs = d;
           best = s;
@@ -580,7 +603,7 @@ void main() { float s = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv
       }
       const dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz), far = d > 0.12;
       if (far) {
-        const k = Math.min(1, (1.9 * dt) / d);
+        const k = Math.min(1, (1.5 * dt) / d);
         s.x += dx * k;
         s.z += dz * k;
         s.y = 0;
@@ -666,8 +689,22 @@ void main() { float s = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv
         h.z = pz + (dz / d) * 0.6;
       }
     }
+    // Strides, by the ground covered.
+    for (const h of out) {
+      let q = this.gaits.get(h.id);
+      if (!q) this.gaits.set(h.id, (q = { x: h.x, z: h.z, phase: hash(h.id), speed: 0, run: 0 }));
+      const d = Math.hypot(h.x - q.x, h.z - q.z), step = d < 1 ? d : 0;
+      if (dt > 0) q.speed += (Math.min(5, step / dt) - q.speed) * Math.min(1, dt * 7);
+      q.run = Math.min(1, Math.max(0, (q.speed - 2.1) / 0.9));
+      q.phase += step / strideOf(q.speed, q.run);
+      q.x = h.x;
+      q.z = h.z;
+      h.gait = q;
+    }
+    if (this.gaits.size > 600) this.gaits.clear();
     this.hands = out;
   }
+  private gaits = new Map<number, Gait & { x: number; z: number }>();
   private homes = new Map<string, { v: number; deck: number }>();
   private homeDeck(g: Game, keys: string[]): number {
     const k = keys.join(), had = this.homes.get(k);
@@ -682,52 +719,77 @@ void main() { float s = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv
   }
 
   /** The nearest are full models moving of their own accord; the rest a crowd. */
-  private draw(px: number, pz: number, py: number, fx: number, fz: number): void {
+  private draw(px: number, pz: number, py: number, fx: number, fz: number, dt: number): void {
+    const all = (globalThis as unknown as { __bakes?: number }).__bakes, frame = ++this.frame;
+    // Making a new face takes a while: a little each frame, so the walking never stops for it.
+    this.crowd.slice = all ? 1e9 : this.slice;
     this.crowd.begin();
     const near = this.hands.map((h) => ({ h, d: Math.hypot(h.x - px, h.z - pz) + ((h.x - px) * fx + (h.z - pz) * fz < -0.5 ? 6 : 0) })).sort((a, b) => a.d - b.d);
-    let used = 0, ms = (globalThis as unknown as { __bakes?: number }).__bakes ? 1e9 : 7;
-    const cap = this.low ? 7 : 14;
+    let used = 0;
+    const cap = this.low || this.level > 1 ? 6 : this.level ? 9 : 12, fine = this.low || this.level > 2 ? 0 : 3.6, far = this.level > 1 ? 9 : 13;
+    const grown = (b: Built): boolean => this.crowd.grown(b);
     for (const { h, d } of near) {
       if (d > 46 || !this.inSight(h.x, h.z)) continue;
-      if (used < cap && d < 15) {
-        const look: Look = h.officer ? { ...lookOf(h.look, 'officer', h.body, '#d0a848'), kit: 'officer' } : lookOf(h.look + h.kit.length * 5, h.kit, h.body, '#c8a040'), key = `${h.kit}${h.look}${h.body}`;
-        const b = personModel(look, d < 5 && !this.low ? 2 : 1);
-        let ready = b.sculpt.ready;
-        if (!ready && ms > 0) {
-          const t = performance.now();
-          ready = b.grow(ms);
-          ms -= performance.now() - t;
-        }
-        const use = ready ? b : personModel(look, 1);
-        if (use.sculpt.ready) {
-          const kk = key + (use === b && d < 5 && !this.low ? 2 : 1);
-          let a = this.actors.find((q, i) => i >= used && q.key === kk);
-          if (a) {
-            const i = this.actors.indexOf(a);
-            [this.actors[i], this.actors[used]] = [this.actors[used], a];
-          } else {
-            const c = use.sculpt.copy(use.mesh);
-            c.root.rotation.order = 'YXZ';
-            a = { ...c, built: use, key: kk };
+      if (used < cap && d < far) {
+        const look: Look = h.officer ? { ...lookOf(h.look, 'officer', h.body, '#d0a848'), kit: 'officer' } : lookOf(faceOf(h), h.kit, h.body, '#c8a040'), arms = h.kit === 'soldier' && !h.officer ? 'rifle' : 'none';
+        const far1 = personModel(look, 1, arms), fin = d < fine && far1.sculpt.ready ? personModel(look, 2, arms) : null, use = fin && grown(fin) ? fin : far1;
+        if (grown(use)) {
+          const key = `${h.id}|${h.kit}${h.look}${h.body}|${use === fin ? 2 : 1}`;
+          let a = this.actors.get(key);
+          if (!a) {
+            this.actors.set(key, (a = new Actor(use, key)));
             this.scene.add(a.root);
-            this.actors.splice(used, 0, a);
           }
+          a.seen = frame;
           used++;
-          this.act(a, h, px, pz, py);
+          a.root.visible = true;
+          a.mesh.castShadow = d < 7;
+          this.act(a, h, px, pz, py, dt);
           continue;
         }
       }
-      const s = h.height, lie = h.pose === 'sleep';
-      if (lie && d > 9) continue;
-      this.crowd.add({ kind: '', person: { kit: h.kit === 'officer' ? 'officer' : h.kit, body: h.body, look: h.look % 3, act: h.pose }, x: h.x, y: h.z, z: h.y, rot: h.rot, len: s, phase: this.time / 0.873 + hash(h.id) }, 0, 0, d < 20);
+      if (h.pose === 'sleep') continue;
+      this.crowd.add(this.crowdling(h), 0, 0, d < (this.level > 2 ? 9 : 16));
     }
-    this.actors.forEach((a, i) => (a.root.visible = i < used));
     // Don't hoard bodies nobody's wearing.
-    while (this.actors.length > cap + 16) this.actors.pop()!.root.removeFromParent();
+    for (const [k, a] of this.actors) if (a.seen !== frame) {
+      a.root.visible = false;
+      if (this.actors.size > cap + 14 || frame - a.seen > 900) {
+        a.root.removeFromParent();
+        a.mesh.skeleton.dispose();
+        this.actors.delete(k);
+      }
+    }
     this.crowd.end();
   }
 
-  private act(a: Actor, h: Hand, px: number, pz: number, py: number): void {
+  private crowdling(h: Hand): CrowdDraw {
+    return { kind: '', person: { kit: h.kit, body: h.body, look: faceOf(h), act: h.pose }, x: h.x, y: h.z, z: h.y, rot: h.rot, len: h.height, phase: h.gait && (h.pose === 'walk' || h.pose === 'carry') ? h.gait.phase : this.time / loopOf(h.pose) + hash(h.id) };
+  }
+
+  /** Behind the loading screen: everyone on this deck made ready, and everything on it sent to the graphics card, so nothing has to be while you walk. */
+  warm(g: Game, ab: Aboard, me: { x: number; z: number }, ms: number): number {
+    this.enter(g, this.deck);
+    this.people(g, ab, 0, me.x, me.z);
+    const t = performance.now(), left = (): number => ms - (performance.now() - t);
+    let done = 0;
+    for (const h of this.hands) {
+      if (left() <= 0) break;
+      const ok = h.pose === 'sleep' ? personModel(lookOf(faceOf(h), h.kit, h.body, '#c8a040'), 1, h.kit === 'soldier' ? 'rifle' : 'none').grow(left()) : this.crowd.warm(this.crowdling(h), left());
+      if (!ok) break;
+      if (h.officer && !personModel({ ...lookOf(h.look, 'officer', h.body, '#d0a848'), kit: 'officer' }, 1).grow(left())) break;
+      done++;
+    }
+    if (done < this.hands.length) return done / (this.hands.length + 1);
+    // Programs and textures: made now, for everything the deck has (seen or not).
+    this.crowd.begin();
+    for (const h of this.hands) this.crowd.add(this.crowdling(h), 0, 0, true);
+    this.crowd.end();
+    this.r.compile(this.scene, this.cam);
+    return 1;
+  }
+
+  private act(a: Actor, h: Hand, px: number, pz: number, py: number, dt: number): void {
     const s = h.height / PERSON_H, dx = px - h.x, dz = pz - h.z, d = Math.hypot(dx, dz), sleep = h.pose === 'sleep';
     // They look up as you come by.
     let turn = 0, up = 0;
@@ -738,25 +800,31 @@ void main() { float s = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv
       else up = Math.atan2(py - (h.y + h.height - 0.1), d);
     }
     let rot = h.rot;
-    const talking = h.talk > 0 && !sleep, standing = !['sit', 'eat', 'gun', 'lift', 'weld'].includes(h.pose);
-    if ((talking || h.salute > 0) && standing) {
+    const talking = h.talk > 0 && !sleep, standing = !['sit', 'write', 'eat', 'gun', 'lift', 'weld', 'jog'].includes(h.pose), to = (talking || h.salute > 0) && standing;
+    if (to) {
       rot = Math.atan2(dz, dx);
       turn = 0;
     }
-    posePerson(a.joints, a.built.man!, h.salute > 0 && standing ? 'salute' : talking && standing ? 'talk' : h.pose, this.time, h.id % 97, Math.max(-1.1, Math.min(1.1, turn)), up);
-    const o = a.joints[0];
+    // (Heads and bodies come round; they don't snap.)
+    const e = Math.min(1, dt * 7);
+    a.look += (Math.max(-1.1, Math.min(1.1, turn)) - a.look) * e;
+    a.up += (up - a.up) * e;
+    a.rot = a.fresh ? rot : a.rot + Math.atan2(Math.sin(rot - a.rot), Math.cos(rot - a.rot)) * Math.min(1, dt * 9);
+    a.fresh = false;
+    a.pose(to ? (h.salute > 0 ? 'salute' : 'talk') : h.pose, this.time, h.id % 97, a.look, a.up, { gait: h.pose === 'walk' || h.pose === 'carry' ? h.gait : undefined, h: h.at?.h }, dt);
+    const o = a.root;
     o.scale.setScalar(s);
     if (sleep) {
       // On their back, head to the pillow.
       o.rotation.set(0, -h.rot, Math.PI / 2, 'YXZ');
       o.position.set(h.x, h.y + 0.13, h.z);
     } else {
-      o.rotation.set(0, -rot, 0, 'YXZ');
+      o.rotation.set(0, -a.rot, 0, 'YXZ');
       o.position.set(h.x, h.y, h.z);
     }
   }
 
-  private puff(x: number, y: number, z: number, col: string, r0: number, r1: number, max: number, a: number, up: number): void {
+  private puff(x: number, y: number, z: number, col: string, r0: number, r1: number, max: number, a: number, up: number, v?: [number, number, number]): void {
     const p = this.smoke.find((q) => q.t >= q.max);
     if (!p) return;
     p.t = 0;
@@ -764,12 +832,13 @@ void main() { float s = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv
     p.r0 = r0;
     p.r1 = r1;
     p.a = a;
-    p.v.set((Math.random() - 0.5) * 0.3, up, (Math.random() - 0.5) * 0.3);
+    if (v) p.v.set(...v);
+    else p.v.set((Math.random() - 0.5) * 0.3, up, (Math.random() - 0.5) * 0.3);
     p.s.position.set(x, y, z);
     (p.s.material as THREE.SpriteMaterial).color.set(col);
   }
 
-  update(g: Game, ab: Aboard, me: { x: number; z: number; y: number; yaw: number; pitch: number; fov: number }, dt: number, w: number, h: number): void {
+  update(g: Game, ab: Aboard, me: { x: number; z: number; y: number; yaw: number; pitch: number; fov: number; roll?: number; self?: Self }, dt: number, w: number, h: number): void {
     this.time += dt;
     this.enter(g, this.deck);
     for (const [i, o] of this.guns.entries()) o.rotation.y = this.time * 0.35 + i;
@@ -784,12 +853,28 @@ void main() { float s = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv
     const go = Math.min(1, Math.abs(g.player.speed) / 30), sh = go * 0.006 + this.alarm * 0.01;
     this.go += g.player.speed * dt;
     this.cam.position.set(me.x + Math.sin(this.time * 17) * sh, me.y + Math.sin(this.time * 23 + 1) * sh, me.z);
-    this.cam.rotation.set(-me.pitch, -me.yaw - Math.PI / 2, Math.sin(this.time * 0.7) * 0.004 * (0.3 + go), 'YXZ');
+    this.cam.rotation.set(-me.pitch, -me.yaw - Math.PI / 2, Math.sin(this.time * 0.7) * 0.004 * (0.3 + go) + (me.roll ?? 0), 'YXZ');
     this.sight(b, me);
     this.people(g, ab, dt, me.x, me.z);
-    this.draw(me.x, me.z, me.y, fx, fz);
+    this.draw(me.x, me.z, me.y, fx, fz, dt);
+    for (const l of b.levers) {
+      if (me.self?.lever && Math.hypot(me.self.lever.x - l.x, me.self.lever.z - l.z) < 0.05) {
+        l.set(me.self.lever.s);
+        continue;
+      }
+      const q = this.hands.find((o) => o.pose === 'pump' && o.at?.at === 'pump' && Math.hypot(o.x - l.x, o.z - l.z) < 0.75);
+      if (q) l.worked(this.time, q.id % 97);
+    }
+    if (me.self && this.self.ready(this.slice)) {
+      if (this.self.root!.parent !== this.scene) this.scene.add(this.self.root!);
+      this.self.update(me.self, this.time, dt);
+      if (me.self.doing === 'spray') for (let i = 0; i < 2; i++) if (Math.random() < dt * 34) {
+        const n = this.self.nozzle, cp = Math.cos(me.pitch), w2 = 0.5;
+        this.puff(n.x, n.y, n.z, '#eef4f6', 0.07, 0.75, 0.6, 0.5, 0, [fx * cp * 5.5 + (Math.random() - 0.5) * w2, -Math.sin(me.pitch) * 5.5 + (Math.random() - 0.5) * w2, fz * cp * 5.5 + (Math.random() - 0.5) * w2]);
+      }
+    }
     for (const m of this.machines) {
-      if (!m.b.root.visible && m.b.grow(6)) {
+      if (!m.b.root.visible && m.b.grow(this.slice)) {
         m.b.mesh.geometry.computeBoundingBox();
         const q = m.b.mesh.geometry.boundingBox!, k = m.len / Math.max(q.max.x - q.min.x, (q.max.y - q.min.y) * 1.02);
         m.b.pose(0, 0);
@@ -925,9 +1010,49 @@ void main() { float s = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv
     });
   }
 
+  /** Your own body over a picture of the world already drawn (out on the roof). */
+  renderSelf(s: Self, cam: { x: number; y: number; z: number; roll: number; fov: number }, dt: number, w: number, h: number, sky: { top: THREE.Color; low: THREE.Color; ground: THREE.Color } | null): void {
+    this.time += dt;
+    if (!this.self.ready(this.slice)) return;
+    if (!this.over) {
+      this.over = new THREE.Scene();
+      this.over.environment = this.scene.environment;
+      this.over.environmentIntensity = 0.5;
+      const sun = new THREE.DirectionalLight('#ffd8a8', 2.6);
+      sun.position.set(2, 3, 1);
+      this.over.add(new THREE.HemisphereLight('#ffe8d0', '#7a5a40', 1.1), sun);
+    }
+    if (sky) (this.over.children[0] as THREE.HemisphereLight).color.copy(sky.top).lerp(new THREE.Color('#ffffff'), 0.5);
+    if (this.self.root!.parent !== this.over) this.over.add(this.self.root!);
+    this.self.update(s, this.time, dt);
+    this.cam.aspect = w / h;
+    this.cam.fov = cam.fov;
+    this.cam.updateProjectionMatrix();
+    this.cam.position.set(cam.x, cam.y, cam.z);
+    this.cam.rotation.set(-s.pitch, -s.yaw - Math.PI / 2, cam.roll, 'YXZ');
+    const was = this.r.autoClear;
+    this.r.autoClear = false;
+    this.r.clearDepth();
+    this.r.render(this.over, this.cam);
+    this.r.autoClear = was;
+  }
+
+  /** The pump's handle within reach. */
+  lever(x: number, z: number): Lever | null {
+    let best: Lever | null = null, bd = 3.2;
+    for (const l of this.cur?.levers ?? []) {
+      const d = Math.hypot(l.x - x, l.z - z);
+      if (d < bd) [best, bd] = [l, d];
+    }
+    return best;
+  }
+
   /** Draws the deck; over a view of the country already drawn when `outside`. */
+  /** (Shadows every other frame when the pace is short.) */
   render(outside: boolean, sky: { top: THREE.Color; low: THREE.Color; ground: THREE.Color } | null): void {
     this.open = outside;
+    this.sun.shadow.autoUpdate = !this.level;
+    if (this.level && this.frame % 2) this.sun.shadow.needsUpdate = true;
     if (sky) {
       this.glass.uniforms.uSky.value.copy(sky.top);
       this.glass.uniforms.uLow.value.copy(sky.low);

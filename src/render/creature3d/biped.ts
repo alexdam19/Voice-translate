@@ -123,7 +123,7 @@ export function biped(s: Spec, lod: Lod): Built {
   }
 
   // Heads.
-  heads.forEach((hd, i) => (ours && !bot ? face : bot ? botHead : head)(k, s, hd, hulk, fleshK, skin, i));
+  heads.forEach((hd, i) => (bot ? botHead : head)(k, s, hd, hulk, fleshK, skin, i));
   dress(k, s, { pel, chest, arms, legs, hipY, T, W, la, lf, lt, ls, hipZ, shZ, top }, hulk, stone, chrome, clothed);
   const flash = arm(k, s, arms[1], arms[0], hulk, shZ);
 
@@ -371,27 +371,29 @@ function head(k: Sculpt, s: Spec, hd: { h: number; j: number; x: number; y: numb
 }
 
 /** A living face: brow, cheeks, nose, lips, ears and eyes that look at you, under hair. */
-function face(k: Sculpt, s: Spec, hd: { h: number; j: number; x: number; y: number; z: number }, _hulk: boolean, _fk: Kind, skin: string): void {
+export function face(k: Sculpt, s: Spec, hd: { h: number; j: number; x: number; y: number; z: number }, skin: string, own = false): void {
   const { h, j, x, z } = hd, y = hd.y + 0.13;
   const P = (a: number, b: number, c: number): V3 => [x + a, y + b, z + c];
   const o = (kk: number, kind: Kind = 'face'): { k: number; s: Kind } => ({ k: kk, s: kind });
   const lip = blend(skin, '#8a3a34', 0.45), dark = blend(skin, '#2a1510', 0.35), hair = s.hair ?? '#2a1c14';
-  k.limb(h, P(-0.06, -0.32, 0), P(-0.03, -0.05, 0), 0.1, 0.092, skin, o(0.05));
+  // (Neck and hair, for a body that hasn't its own.)
+  if (!own) k.limb(h, P(-0.06, -0.32, 0), P(-0.03, -0.05, 0), 0.1, 0.092, skin, o(0.05));
   k.ell(h, P(-0.03, 0.08, 0), [0.178, 0.165, 0.142], skin, o(0.05)).ell(h, P(0.05, -0.02, 0), [0.108, 0.135, 0.106], skin, o(0.05)).ell(h, P(0.07, 0.1, 0), [0.075, 0.07, 0.108], skin, o(0.05));
   for (const sd of SIDES) {
     k.ell(h, P(0.112, 0.052, sd * 0.052), [0.03, 0.014, 0.045], skin, o(0.022)).ell(h, P(0.092, -0.022, sd * 0.072), [0.04, 0.026, 0.032], skin, o(0.03)).ell(h, P(0.137, 0.018, sd * 0.05), [0.022, 0.019, 0.03], blend(skin, dark, 0.3), { ...o(0.018), cut: true });
     k.ell(h, P(-0.02, 0.012, sd * 0.142), [0.028, 0.046, 0.014], skin, o(0.012)).ball(h, P(-0.008, 0.008, sd * 0.153), [0.012, 0.022, 0.006], dark, 'smooth', 7);
     k.tube(h, [P(0.158, 0.062, sd * 0.02), P(0.156, 0.073, sd * 0.052), P(0.126, 0.064, sd * 0.094)], 0.0095, 0.0045, hair, 'fur', 6);
-    k.ball(h, P(0.113, 0.02, sd * 0.05), 0.0225, '#e8e2da', 'glass', 12).ball(h, P(0.1318, 0.02, sd * 0.05), [0.005, 0.0105, 0.0105], ['#3a2a1c', '#4a6a7a', '#4a5a36'][(hair.charCodeAt(2) + hair.charCodeAt(4)) % 3], 'glass', 9).ball(h, P(0.1352, 0.02, sd * 0.05), [0.003, 0.005, 0.005], '#050404', 'glass', 7);
-    k.ell(h, P(0.121, 0.0365, sd * 0.05), [0.02, 0.0085, 0.028], skin, o(0.006));
+    k.ball(h, P(0.113, 0.02, sd * 0.05), 0.0225, '#e8e2da', 'glass', 12).ball(h, P(0.1318, 0.02, sd * 0.05), [0.005, 0.0122, 0.0122], ['#3a2a1c', '#4a6a7a', '#4a5a36'][(hair.charCodeAt(2) + hair.charCodeAt(4)) % 3], 'glass', 9).ball(h, P(0.1352, 0.02, sd * 0.05), [0.003, 0.005, 0.005], '#050404', 'glass', 7);
+    k.ell(h, P(0.121, 0.0352, sd * 0.05), [0.02, 0.0088, 0.028], skin, o(0.006));
     k.ell(h, P(0.158, -0.036, sd * 0.017), [0.017, 0.012, 0.012], skin, o(0.012));
   }
   k.limb(h, P(0.12, 0.045, 0), P(0.17, -0.028, 0), 0.0125, 0.0175, skin, o(0.02));
   k.ell(h, P(0.136, -0.073, 0), [0.025, 0.013, 0.038], lip, o(0.012)).ell(j, P(0.133, -0.097, 0), [0.025, 0.013, 0.032], lip, o(0.012)).tube(j, [P(0.138, -0.081, 0.04), P(0.159, -0.085, 0.017), P(0.159, -0.085, -0.017), P(0.138, -0.081, -0.04)], 0.0055, 0.0055, blend(lip, '#1a0806', 0.7), 'smooth', 5).ell(j, P(0.068, -0.108, 0), [0.08, 0.05, 0.078], skin, o(0.04)).ell(j, P(0.108, -0.132, 0), [0.034, 0.026, 0.038], skin, o(0.02));
-  const H = (kk = 0.02): { k: number; s: Kind; n: number; f: number } => ({ k: kk, s: 'fur', n: 0.004, f: 14 });
+  const H = (kk = 0.02): { k: number; s: Kind; n: number; f: number } => (own ? { k: 0.004, s: 'cloth', n: 0.0015, f: 30 } : { k: kk, s: 'fur', n: 0.004, f: 14 });
   const cut = s.cut ?? 'short';
-  if (cut === 'beard') k.ell(j, P(0.075, -0.13, 0), [0.092, 0.06, 0.092], hair, H(0.03)).ell(h, P(0.14, -0.06, 0), [0.02, 0.01, 0.045], hair, H(0.008));
-  if (cut !== 'bald' && s.head === 'human') {
+  if (cut === 'beard' && own) k.ell(j, P(0.064, -0.122, 0), [0.091, 0.054, 0.09], hair, H()).ell(j, P(0.108, -0.142, 0), [0.044, 0.036, 0.047], hair, { ...H(), k: 0.02 }).ell(h, P(0.147, -0.057, 0), [0.017, 0.008, 0.042], hair, H());
+  else if (cut === 'beard') k.ell(j, P(0.075, -0.13, 0), [0.092, 0.06, 0.092], hair, H(0.03)).ell(h, P(0.14, -0.06, 0), [0.02, 0.01, 0.045], hair, H(0.008));
+  if (!own && cut !== 'bald' && s.head === 'human') {
     k.ell(h, P(-0.075, 0.125, 0), [0.18, 0.155, 0.156], hair, H(0.015));
     if (cut !== 'crop') k.ell(h, P(0.055, 0.2, 0.035), [0.085, 0.045, 0.1], hair, H(0.03));
     k.ell(h, P(-0.115, 0.02, 0), [0.1, 0.13, 0.12], hair, H(0.02));
@@ -400,7 +402,7 @@ function face(k: Sculpt, s: Spec, hd: { h: number; j: number; x: number; y: numb
   }
   const up = (d: number): V3 => P(-0.03, 0.1 + d, 0);
   if (s.kit === 'soldier') k.ell(h, up(0.02), [0.215, 0.165, 0.182], blend(s.body, '#3a4030', 0.4), o(0.008, 'paint')).slab(h, P(0.13, 0.115, 0), [0.07, 0.01, 0.13], 0.008, blend(s.body, '#2a3024', 0.5), o(0.01, 'paint')).tube(h, [P(-0.02, 0.05, 0.17), P(0.05, -0.11, 0.1), P(0.08, -0.17, 0), P(0.05, -0.11, -0.1), P(-0.02, 0.05, -0.17)], 0.008, 0.008, LEATHER, 'leather').block(h, P(0.17, 0.17, 0), [0.02, 0.03, 0.055], IRON).ball(h, P(0.192, 0.17, 0.026), [0.01, 0.018, 0.018], '#40ffa0', 'glow', 8);
-  if (s.kit === 'engineer') k.ell(h, up(0.05), [0.2, 0.13, 0.175], '#e0a020', o(0.008, 'paint')).slab(h, P(0.02, 0.105, 0), [0.225, 0.009, 0.175], 0.008, '#e0a020', o(0.01, 'paint')).limb(h, P(-0.2, 0.2, 0), P(0.12, 0.25, 0), 0.016, 0.016, '#c88a18', o(0.01, 'paint')).block(h, P(0.165, 0.16, 0), [0.018, 0.024, 0.03], IRON).ball(h, P(0.186, 0.16, 0), [0.008, 0.019, 0.019], '#fff0c0', 'glow', 8);
+  if (s.kit === 'engineer') k.ell(h, up(0.05), [0.2, 0.13, 0.175], '#e0a020', o(0.008, 'paint')).rod(h, P(0.012, 0.1, 0), P(0.012, 0.114, 0), 0.232, 0.222, '#e0a020', 'paint', 30).limb(h, P(-0.2, 0.2, 0), P(0.12, 0.25, 0), 0.016, 0.016, '#c88a18', o(0.01, 'paint')).block(h, P(0.165, 0.16, 0), [0.018, 0.024, 0.03], IRON).ball(h, P(0.186, 0.16, 0), [0.008, 0.019, 0.019], '#fff0c0', 'glow', 8);
   if (s.kit === 'officer') k.rod(h, P(-0.03, 0.13, 0), P(-0.035, 0.2, 0), 0.166, 0.172, s.body, 'cloth', 26).rod(h, P(-0.035, 0.2, 0), P(-0.02, 0.255, 0), 0.215, 0.19, s.body, 'cloth', 26).slab(h, P(0.14, 0.125, 0), [0.08, 0.008, 0.115], 0.007, '#0e0f11', { ...o(0.006, 'chrome'), r: [0, 0, -0.25] }).ring(h, P(-0.032, 0.142, 0), 0.168, 0.008, [0, 1, 0], '#d9a520', 'gold').horn(h, P(0.14, 0.18, 0), P(0.155, 0.24, 0), 0.026, '#d9a520', [0, 0, 0], 'gold', 2);
   if (s.kit === 'cook') k.rod(h, P(-0.03, 0.12, 0), P(-0.035, 0.24, 0), 0.165, 0.17, '#e8e4dc', 'cloth', 22).ell(h, P(-0.04, 0.28, 0), [0.21, 0.09, 0.2], '#f0ece4', { k: 0.03, s: 'cloth', n: 0.02, f: 9 });
   if (s.kit === 'scientist') for (const sd of SIDES) k.ring(h, P(0.15, 0.02, sd * 0.05), 0.034, 0.004, [1, 0, sd * 0.15], '#1a1c20').tube(h, [P(0.145, 0.025, sd * 0.084), P(-0.02, 0.03, sd * 0.152)], 0.004, 0.004, '#1a1c20', 'metal', 4);
@@ -579,7 +581,7 @@ function dress(k: Sculpt, s: Spec, f: Frame, hulk: boolean, stone: boolean, chro
 const RUST_ = '#7a4a2c';
 
 /** The weapon in its hand (and the shield on the other arm). Gives back the muzzle flash's joint. */
-function arm(k: Sculpt, s: Spec, R: { el: number; ha: number }, L: { el: number; ha: number }, hulk: boolean, shZ: number): number {
+export function arm(k: Sculpt, s: Spec, R: { el: number; ha: number }, L: { el: number; ha: number }, hulk: boolean, shZ: number): number {
   const b = R.ha, B = k.bones[b], x = B.x + 0.05, y = B.y - (hulk ? 0.2 : 0.1), z = shZ, m = hulk ? 1.7 : 1;
   // Weapons hang down from the hand at rest: their "forward" is -Y.
   const P = (f: number, up: number, side = 0): V3 => [x + up * m, y - f * m, z + side * m];

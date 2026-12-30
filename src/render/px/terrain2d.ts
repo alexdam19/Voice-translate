@@ -210,6 +210,14 @@ const CORNER: [number, number][] = [[-1, -1], [0, -1], [-1, 0], [0, 0]];
 export function groundLevel(x: number, y: number): number {
   return (vnoise(x, y, 150, 10) * 7 + vnoise(x, y, 46, 11) * 3 + vnoise(x, y, 15, 12) * 1.1) * 0.8;
 }
+/** Work done a slice at a time: every `yield` is a place it may be left till the next frame. */
+export type Steps<T> = Generator<void, T, void>;
+export function run<T>(g: Steps<T>): T {
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
 const isLiquid = (t: number): boolean => t === TER.WATER || t === TER.ACID || t === TER.LAVA;
 
 export class Terrain2D {
@@ -272,6 +280,14 @@ export class Terrain2D {
     }
   }
 
+  /** Makes a block (or makes it afresh) a little at a time, so `get` finds it ready. */
+  *prepare(bx: number, by: number): Steps<void> {
+    const k = this.key(bx, by), b = this.blocks.get(k);
+    if (b && !b.stale) return;
+    const built = yield* this.build(bx, by);
+    this.blocks.set(k, { lod: [built.canvas, null, null], used: this.tick, px: built.px, tb: built.tb, ob: built.ob, hd2: null, hd4: null, hdUsed: 0 });
+  }
+
   /** The block's image at a level of detail (0 = 1 px per tile, 1 = half, 2 = quarter), or null if not ready. */
   get(bx: number, by: number, lod: number, budget: number): HTMLCanvasElement | null {
     const k = this.key(bx, by);
@@ -279,12 +295,12 @@ export class Terrain2D {
     if (!b) {
       if (this.built >= budget) return null;
       this.built++;
-      const built = this.build(bx, by);
+      const built = run(this.build(bx, by));
       b = { lod: [built.canvas, null, null], used: this.tick, px: built.px, tb: built.tb, ob: built.ob, hd2: null, hd4: null, hdUsed: 0 };
       this.blocks.set(k, b);
     } else if (b.stale && this.built < Math.min(budget, 1)) {
       this.built++;
-      const built = this.build(bx, by);
+      const built = run(this.build(bx, by));
       b.lod = [built.canvas, null, null];
       b.px = built.px;
       b.tb = built.tb;
@@ -309,8 +325,14 @@ export class Terrain2D {
   }
 
   /** Copies the tiles of a block (plus the margin) out of the map. */
-  private read(x0: number, y0: number): void {
+  private *read(x0: number, y0: number): Steps<void> {
     const m = this.map;
+    // Country nobody has seen yet is made here, a piece at a time.
+    for (let cy = (y0 - PAD) >> 5; cy <= (y0 - PAD + W - 1) >> 5; cy++) for (let cx = (x0 - PAD) >> 5; cx <= (x0 - PAD + W - 1) >> 5; cx++) {
+      if (!m.inside(cx * CH, cy * CH)) continue;
+      m.chunk(cx, cy);
+      yield;
+    }
     for (let ly = 0; ly < W; ly++) {
       const ty = y0 - PAD + ly;
       for (let lx = 0; lx < W; ) {
@@ -338,6 +360,7 @@ export class Terrain2D {
     }
     // Rolling ground: broad hills, then three finer octaves of smooth noise.
     for (let ly = 0; ly < W; ly++) {
+      if (ly % 16 === 0) yield;
       const ty = y0 - PAD + ly;
       for (let lx = 0; lx < W; lx++) {
         const tx = x0 - PAD + lx;
@@ -379,7 +402,7 @@ export class Terrain2D {
 
   private buildHD(b: Block, bx: number, by: number, f: number): HTMLCanvasElement {
     const S = BLOCK * f;
-    const img = this.upscale(b.px, b.tb, b.ob, bx, by, f);
+    const img = run(this.upscale(b.px, b.tb, b.ob, bx, by, f));
     const out = document.createElement('canvas');
     out.width = S;
     out.height = S;
@@ -391,13 +414,14 @@ export class Terrain2D {
   }
 
   /** A block's tile colours blown up to `f` pixels a tile: smooth within a ground, crisp and dithered between. */
-  private upscale(px: Uint8ClampedArray, tb: Uint8Array, ob: Uint8Array, bx: number, by: number, f: number): ImageData {
+  private *upscale(px: Uint8ClampedArray, tb: Uint8Array, ob: Uint8Array, bx: number, by: number, f: number): Steps<ImageData> {
     const S = BLOCK * f;
     const img = new ImageData(S, S);
     const d = img.data;
     const B2 = BLOCK + 2;
     const gx0 = bx * BLOCK * f, gy0 = by * BLOCK * f;
     for (let ty = 0; ty < BLOCK; ty++) {
+      if (ty % 6 === 5) yield;
       for (let tx = 0; tx < BLOCK; tx++) {
         const i = (ty * BLOCK + tx) * 4;
         const r0 = px[i];
@@ -477,9 +501,9 @@ export class Terrain2D {
    * view builds those as solid things standing on it), the heights of its surface at the tile corners (rolling
    * ground, rock and cliffs raised to their height, liquids sunk), and its tiles.
    */
-  ground3D(bx: number, by: number, f: number, built: (tx: number, ty: number) => boolean): Ground3D {
+  *ground3D(bx: number, by: number, f: number, built: (tx: number, ty: number) => boolean): Steps<Ground3D> {
     const x0 = bx * BLOCK, y0 = by * BLOCK;
-    this.read(x0, y0);
+    yield* this.read(x0, y0);
     const { ter, obs, oh, zn } = this;
     const N = BLOCK, B2 = BLOCK + 2;
     const px = new Uint8ClampedArray(N * N * 4);
@@ -490,6 +514,7 @@ export class Terrain2D {
       return !!o && !!RAISED[o] && !(SHARP[o] && built(tx, ty));
     };
     for (let y = 0; y < N; y++) {
+      if (y % 8 === 7) yield;
       for (let x = 0; x < N; x++) {
         const i = (y + PAD) * W + x + PAD;
         const tx = x0 + x, ty = y0 + y;
@@ -544,6 +569,7 @@ export class Terrain2D {
     const H1 = N + 1;
     const h = new Float32Array(H1 * H1);
     for (let j = 0; j <= N; j++) {
+      if (j % 16 === 0) yield;
       for (let i2 = 0; i2 <= N; i2++) {
         const tx = x0 + i2, ty = y0 + j;
         let mx = 0, sum = 0, sharp = false, wet = 0;
@@ -560,7 +586,7 @@ export class Terrain2D {
         h[j * H1 + i2] = groundLevel(tx, ty) + (sharp ? mx : (mx + sum / 4) / 2) - (wet ? 0.25 + wet * 0.2 : 0);
       }
     }
-    const img = this.upscale(px, tb, ob, bx, by, f);
+    const img = yield* this.upscale(px, tb, ob, bx, by, f);
     const canvas = document.createElement('canvas');
     canvas.width = N * f;
     canvas.height = N * f;
@@ -700,14 +726,18 @@ export class Terrain2D {
     for (const { px, py, s } of list) x.drawImage(s.sheet, s.sx, s.sy, s.w, s.h, px - s.ax, py - s.ay, s.w, s.h);
   }
 
-  private build(bx: number, by: number): { canvas: HTMLCanvasElement; px: Uint8ClampedArray; tb: Uint8Array; ob: Uint8Array } {
+  private *build(bx: number, by: number): Steps<{ canvas: HTMLCanvasElement; px: Uint8ClampedArray; tb: Uint8Array; ob: Uint8Array }> {
     const x0 = bx * BLOCK, y0 = by * BLOCK;
-    this.read(x0, y0);
+    yield* this.read(x0, y0);
     if (!this.img) this.img = new ImageData(BLOCK, BLOCK);
     const d = this.img.data;
     const { ter, obs, oh, hgt } = this;
-    for (let y = 0; y < DW; y++) for (let x = 0; x < DW; x++) this.dune[y * DW + x] = duneHeight(x0 - DP + x, y0 - DP + y, vnoise);
+    for (let y = 0; y < DW; y++) {
+      if (y % 12 === 0) yield;
+      for (let x = 0; x < DW; x++) this.dune[y * DW + x] = duneHeight(x0 - DP + x, y0 - DP + y, vnoise);
+    }
     for (let y = 0; y < BLOCK; y++) {
+      if (y % 8 === 0) yield;
       for (let x = 0; x < BLOCK; x++) {
         const i = (y + PAD) * W + x + PAD;
         const tx = x0 + x, ty = y0 + y;

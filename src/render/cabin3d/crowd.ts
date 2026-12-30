@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { EnemyDef } from '../../game/enemyDefs';
 import { creatureModel, specFor } from '../creature3d';
 import type { Built, Lod } from '../creature3d/kit';
+import { loopOf } from '../creature3d/motion';
 import { lookOf, PERSON_H, personModel, personSpec, posePerson, type Act, type Kit } from '../creature3d/people';
 import { buildRig, type Spec } from '../creature3d/rigs';
 import { ATK_ROWS, crowdDepth, surfaceMaterial, WALK_ROWS } from '../sculpt/material';
@@ -68,15 +69,27 @@ export class Crowd {
   private herds = new Map<string, Herd>();
   private far = new Map<string, Built>();
   private ms = 0;
+  /** How long it may spend each frame making models (milliseconds). */
+  slice = 9;
 
   begin(): void {
     // (`__bakes`: a test asking for everything at once.)
-    this.ms = (globalThis as unknown as { __bakes?: number }).__bakes ? 1e9 : 9;
+    this.ms = (globalThis as unknown as { __bakes?: number }).__bakes ? 1e9 : this.slice;
     for (const h of this.herds.values()) h.n = 0;
+    this.fresh = 0;
+  }
+  /** Made this frame (each has its poses worked out as it's made: one a frame is plenty). */
+  private fresh = 0;
+
+  /** Makes everything someone needs ahead of time; true once it's all there. */
+  warm(d: CrowdDraw, ms: number): boolean {
+    this.ms = ms;
+    this.fresh = 0;
+    return !!this.herd(d, 0) && ((this.fresh = 0), !!this.herd(d, 1));
   }
 
   /** Sculpts within this frame's allowance. */
-  private grown(b: Built): boolean {
+  grown(b: Built): boolean {
     if (b.sculpt.ready) return true;
     if (this.ms <= 0) return false;
     const t = performance.now(), ok = b.grow(this.ms);
@@ -89,7 +102,7 @@ export class Crowd {
       const p = d.person, b = personModel(lookOf(p.look, p.kit, p.body, '#c8a040'), lod, p.kit === 'soldier' ? 'rifle' : 'none');
       if (!this.grown(b)) return null;
       const j = b.sculpt.joints();
-      return { built: b, tall: true, pose: (ph) => posePerson(j, b.man!, p.act, (ph * Math.PI * 2) / 7.2, 0) };
+      return { built: b, tall: true, pose: (ph) => posePerson(j, b.man!, p.act, ph * (b.man!.body ? loopOf(p.act) : (Math.PI * 2) / 7.2), 0, 0, 0, { loop: true }) };
     }
     const spec = d.spec ?? specFor(d.kind, d.def);
     if (!spec) return null;
@@ -115,8 +128,10 @@ export class Crowd {
       mesh.customDepthMaterial = h.mesh.customDepthMaterial;
       scale = h.scale;
     } else {
+      if (this.fresh > 0 && this.ms < 1e8) return null;
       const m = this.model(d, lod);
       if (!m) return null;
+      this.fresh++;
       const src = m.built.mesh.geometry, geo = new THREE.BufferGeometry();
       for (const [k, a] of Object.entries(src.attributes)) geo.setAttribute(k, a);
       geo.setIndex(src.index);

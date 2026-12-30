@@ -129,7 +129,11 @@ export class Compound3D {
     // Sandbags and tank traps a Titan has flattened are gone.
     if (g.editCount !== this.editSeen) {
       this.editSeen = g.editCount;
-      for (const f of this.frontWorks) f.o.visible = g.map.getObs(Math.floor(h.x + f.x), Math.floor(h.y + f.y)) !== 0;
+      for (const f of this.frontWorks) {
+        // (Only ground that's in memory: from far off there's nothing to look at, and making it all takes a while.)
+        const tx = Math.floor(h.x + f.x), ty = Math.floor(h.y + f.y);
+        if (g.map.peek(tx >> 5, ty >> 5)) f.o.visible = g.map.getObs(tx, ty) !== 0;
+      }
     }
   }
 

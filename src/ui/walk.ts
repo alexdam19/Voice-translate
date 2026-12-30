@@ -5,6 +5,7 @@ import type { Aboard } from '../game/aboard';
 import { upgradeBlock } from '../game/actions';
 import { doing, handName, jobName, officerLine, officerRole, talkLine } from '../game/crewTalk';
 import { DECK_OPEN_CC, MODULES, TITAN_DECK_INFO, TITAN_LIFTS } from '../game/defs';
+import { DEV } from '../game/devFlag';
 import type { FxEvent } from '../game/game';
 import type { Game } from '../game/game';
 import { assignStation, autoAssign, bestStation, STATION, stationLine } from '../game/stations';
@@ -14,10 +15,13 @@ import { createOrder, upgradeOrder } from '../game/systems/workorders';
 import type { Cabin3D } from '../render/cabin3d';
 import { portrait } from '../render/icons';
 import { shipRoofAt } from '../render/ship3d';
+import { strideOf } from '../render/creature3d/motion';
 import { EYE, Walk3D, type Blaze, type Hand } from '../render/walk3d';
+import type { Doing, Self } from '../render/walk3d/bodies';
 import { CELL, LIFT, ownerAt, planX, planZ, slide, SPINE, SPINE_W, type Bay } from '../render/walk3d/layout';
 import type { Put } from '../render/walk3d/furnish';
 import { esc, h } from './dom';
+import { Pace } from './pace';
 
 /**
  * ON FOOT ABOARD. You walk your own ship while she fights and drives: past everyone at their work, down the Spine,
@@ -69,7 +73,26 @@ export class Walk {
   private pitch = 0.02;
   private vx = 0;
   private vz = 0;
-  private step = 0;
+  /** Your stride: where in it, how fast, how much of a run; and how winded you are (0..1). */
+  private stride = 0;
+  private pace = 0;
+  private runK = 0;
+  private winded = 0;
+  private breath = 0;
+  /** Springs: knees giving at each footfall, the lean of starting and stopping, the tilt of a turn. */
+  private dip = 0;
+  private dipV = 0;
+  private dipF = 0;
+  private lean = 0;
+  private tilt = 0;
+  private lastYaw = 0;
+  /** What your hands are at, and for how long (`till`: when it's over by itself). */
+  private doing: Doing = 'none';
+  private doT = 0;
+  private till = 0;
+  private then: (() => void) | null = null;
+  private still = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.3 : 1;
+  private rate = new Pace(navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches ? 1 : 0);
   private keys = new Set<string>();
   private hit = new Set<string>();
   private held = new Set<string>();
@@ -97,7 +120,6 @@ export class Walk {
   private time = 0;
   private fx: FxEvent[] = [];
   private load = 0;
-  private slow = 0;
   private game: Game | null = null;
   private touch = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
   private hintT = 0;
@@ -217,6 +239,9 @@ export class Walk {
     this.keys.clear();
     this.hit.clear();
     this.load = 0;
+    this.rate.rest();
+    this.doing = 'none';
+    this.then = null;
     this.hintT = 9;
     this.root.style.display = 'block';
     this.veil.classList.add('on');
@@ -266,6 +291,7 @@ if (v.deck === 0) return TITAN_LIFTS.find((_, i) => Math.hypot(this.x - this.hat
       this.act.sound('error');
       return;
     }
+    this.gesture('press', 0.6);
     this.rideTo = deck;
     this.ride = 1.8;
     this.load = 0;
@@ -341,7 +367,7 @@ if (v.deck === 0) return TITAN_LIFTS.find((_, i) => Math.hypot(this.x - this.hat
         } }] };
       }
       const u = USE_AT[q.kind];
-      if (u) return { key: `u${q.kind}`, title: u.title, color: '#ffd740', acts: [{ k: 'KeyE', label: u.label, run: () => (u.act === 'cabin' ? this.act.go('cabin') : this.act.panel(u.act)) }] };
+      if (u) return { key: `u${q.kind}`, title: u.title, color: '#ffd740', acts: [{ k: 'KeyE', label: u.label, run: () => this.gesture('press', 0.6, () => (u.act === 'cabin' ? this.act.go('cabin') : this.act.panel(u.act))) }] };
     }
     void dt;
     // Nothing nearer: the room you're standing in, when it's one of yours.
@@ -359,6 +385,7 @@ if (v.deck === 0) return TITAN_LIFTS.find((_, i) => Math.hypot(this.x - this.hat
       this.asked.set(q.id, n + 1);
       const line = q.officer ? officerLine(g, q.officer, n) : talkLine(g, q.at?.at, robot, q.id, n);
       this.view!.greet(q, 4.2);
+      this.gesture('talk', 1.7);
       this.speak(q.officer?.name ?? handName(q.id, robot), line, 5);
       this.act.sound('ui');
     };
@@ -444,6 +471,15 @@ if (v.deck === 0) return TITAN_LIFTS.find((_, i) => Math.hypot(this.x - this.hat
     }));
   }
 
+  /** A hand put out to something, for so long; `then` happens as it gets there. */
+  private gesture(what: Doing, secs: number, then?: () => void): void {
+    if (this.then) return;
+    this.doing = what;
+    this.doT = 0;
+    this.till = secs;
+    this.then = then ?? null;
+  }
+
   /** One frame of being aboard. `busy`: a screen is up over it, so your hands are full. */
   update(g: Game, ab: Aboard, dt: number, busy: boolean): void {
     const v = this.view!, v3 = this.v3!;
@@ -480,7 +516,8 @@ if (v.deck === 0) return TITAN_LIFTS.find((_, i) => Math.hypot(this.x - this.hat
     }
     const inside = v.deck > 0;
     if (inside && this.load < 1) {
-      this.load = v.prepare(g, v.deck, 30);
+      const made = v.prepare(g, v.deck, 24);
+      this.load = made < 1 ? made * 0.6 : 0.6 + 0.4 * v.warm(g, ab, { x: this.x, z: this.z }, 24);
       this.veil.innerHTML = `<div><b>${esc(TITAN_DECK_INFO[v.deck].name.toUpperCase())}</b><i><i style="width:${Math.round(this.load * 100)}%"></i></i></div>`;
     }
     this.root.classList.toggle('touch', this.touch);
@@ -496,9 +533,13 @@ if (v.deck === 0) return TITAN_LIFTS.find((_, i) => Math.hypot(this.x - this.hat
       f /= n;
       s /= n;
     }
-    const speed = (run ? 6.4 : 3.6) * (this.rideTo >= 0 ? 0 : 1), fx = Math.cos(this.yaw), fz = Math.sin(this.yaw), k = 1 - Math.pow(0.0004, dt);
-    this.vx += ((fx * f - fz * s) * speed - this.vx) * k;
-    this.vz += ((fz * f + fx * s) * speed - this.vz) * k;
+    // Weight: you gather speed over a second into a run, pull up in a couple of steps, and go slower sideways and back.
+    const sprint = run && f > 0.25, fx = Math.cos(this.yaw), fz = Math.sin(this.yaw), busyHands = this.doing === 'spray' || this.doing === 'mend' || this.doing === 'pump';
+    const fast = (sprint && !busyHands ? 6 : 2.7) * (f < -0.1 ? 0.72 : 1 - 0.14 * Math.abs(s)) * (busyHands ? 0.55 : 1) * (this.rideTo >= 0 ? 0 : 1);
+    const tx = (fx * f - fz * s) * fast, tz = (fz * f + fx * s) * fast, k = 1 - Math.exp(-dt * (n < 0.05 ? 9 : sprint ? 3.4 : 7));
+    const ax = (tx - this.vx) * k, az = (tz - this.vz) * k;
+    this.vx += ax;
+    this.vz += az;
     const was = { x: this.x, z: this.z };
     if (inside && ready) {
       v.enter(g, v.deck);
@@ -508,14 +549,41 @@ if (v.deck === 0) return TITAN_LIFTS.find((_, i) => Math.hypot(this.x - this.hat
       this.y = 0;
     } else if (!inside) this.onTop(g, dt);
     const went = Math.hypot(this.x - was.x, this.z - was.z);
-    this.step += went * (run ? 1.7 : 2.1);
-    if (went > 0.005 && Math.floor(this.step / Math.PI) !== Math.floor((this.step - went * 2) / Math.PI)) this.act.sound('step');
-    const bob = Math.min(1, went / Math.max(0.001, dt) / 3.6), eye = EYE + Math.abs(Math.sin(this.step)) * 0.045 * bob - 0.02 * bob;
+    if (dt > 0) {
+      const real = Math.min(8, went / dt);
+      // Walking into something stops you.
+      if (real < Math.hypot(this.vx, this.vz) * 0.6) {
+        this.vx = (this.x - was.x) / dt;
+        this.vz = (this.z - was.z) / dt;
+      }
+      this.pace += (real - this.pace) * Math.min(1, dt * 14);
+    }
+    this.runK += (Math.min(1, Math.max(0, (this.pace - 3) / 1.5)) - this.runK) * Math.min(1, dt * 8);
+    const beat = Math.floor(this.stride * 2);
+    this.stride += (went / strideOf(this.pace, this.runK)) * (f < -0.1 ? -1 : 1);
+    if (Math.floor(this.stride * 2) !== beat && this.pace > 0.35) {
+      this.act.sound(this.runK > 0.5 ? 'stride' : 'step');
+      this.dipF += (0.2 + 0.5 * this.runK) * Math.min(1, this.pace / 1.6);
+    }
+    // (The knee takes the landing over a few hundredths of a second: no jolt.)
+    const give = this.dipF * (1 - Math.exp(-dt * 26));
+    this.dipF -= give;
+    this.dipV += give;
+    this.dipV += (-this.dip * 190 - this.dipV * 19) * Math.min(dt, 0.03);
+    this.dip += this.dipV * Math.min(dt, 0.03);
+    this.winded = Math.max(0, Math.min(1, this.winded + dt * (this.runK > 0.5 ? 0.09 : -0.11)));
+    this.breath += dt * Math.PI * 2 * (0.24 + 0.42 * this.winded);
+    const fwd = dt > 0 ? (ax * fx + az * fz) / dt : 0, spin = dt > 0 ? Math.atan2(Math.sin(this.yaw - this.lastYaw), Math.cos(this.yaw - this.lastYaw)) / dt : 0, sideways = -this.vx * fz + this.vz * fx;
+    this.lastYaw = this.yaw;
+    this.lean += (Math.max(-1, Math.min(1, fwd / 14)) - this.lean) * Math.min(1, dt * 7);
+    this.tilt += (Math.max(-0.022, Math.min(0.022, sideways * 0.0045 + spin * 0.0032 * (0.4 + this.runK))) - this.tilt) * Math.min(1, dt * 6);
     // Hands.
     this.offer = ready && this.rideTo < 0 && !busy ? this.look(g, dt) : null;
     this.show(this.offer);
+    let held: Doing = 'none';
     if (this.offer) for (const a of this.offer.acts) if (a.hold ? this.keys.has(a.k) || this.held.has(a.k) : this.hit.has(a.k)) {
       a.run(dt);
+      if (a.hold) held = this.offer.key === 'fire' ? 'spray' : this.offer.key === 'pump' ? 'pump' : 'mend';
       if (a.hold && Math.random() < dt * 8) this.act.sound(this.offer.key === 'fire' ? 'spray' : 'build');
       if (!a.hold) break;
     }
@@ -523,25 +591,63 @@ if (v.deck === 0) return TITAN_LIFTS.find((_, i) => Math.hypot(this.x - this.hat
     this.showLift(g, !!lift);
     if (lift) for (let i = 0; i < 8; i++) if (this.hit.has(`Digit${i + 1}`)) this.call(i);
     this.hit.clear();
+    this.doT += dt;
+    if (held !== 'none') {
+      if (this.doing !== held) this.doT = 0;
+      this.doing = held;
+      this.till = this.doT + 0.18;
+    } else if (this.doT > this.till) this.doing = 'none';
+    if (this.then && this.doT > 0.27) {
+      const then = this.then;
+      this.then = null;
+      if (!busy) then();
+    }
     if (!this.isOpen) return;
+    // At the pump you step up to its handle and put your back into it.
+    let lever: Self['lever'] = null;
+    if (this.doing === 'pump' && inside) {
+      const l = v.lever(this.x, this.z);
+      if (l) {
+        const e = 1 - Math.exp(-dt * 5), sw = Math.sin((this.doT / 1.5) * Math.PI * 2) * 0.42 * Math.min(1, this.doT * 2);
+        this.x += (l.x - Math.cos(l.rot) * 0.55 - this.x) * e;
+        this.z += (l.z - Math.sin(l.rot) * 0.55 - this.z) * e;
+        this.yaw += Math.atan2(Math.sin(l.rot - this.yaw), Math.cos(l.rot - this.yaw)) * e * 0.8;
+        this.pitch += (0.5 - this.pitch) * e * 0.6;
+        lever = { x: l.x, y: l.y, z: l.z, rot: l.rot, s: sw };
+      }
+    }
+    // The eyes ride on all that: up and over the leg that's down, a give at each footfall, breath, lean.
+    const M = this.still, amp = Math.min(1, this.pace / 1.2), R = this.runK, ph = this.stride * Math.PI * 2, br = Math.sin(this.breath);
+    const rise = (-Math.cos(2 * ph - 0.69) * 0.02 * (1 - R) - Math.cos(2 * ph - 2.14) * 0.042 * R) * amp, over = Math.sin(ph - 0.3) * (0.024 * (1 - R) + 0.016 * R) * amp;
+    const work = lever ? -lever.s * 0.09 - 0.05 : this.doing === 'mend' ? -0.03 : 0;
+    const eye = EYE - 0.015 * amp + M * (rise - this.dip + br * (0.0025 + 0.011 * this.winded)) + work;
+    const camX = this.x - fz * over * M, camZ = this.z + fx * over * M;
+    const camPitch = this.pitch + M * (Math.cos(2 * ph - 0.5) * (0.0028 + 0.0048 * R) * amp + this.lean * 0.014 + this.dip * 0.35 + br * (0.0012 + 0.005 * this.winded) + (lever ? lever.s * 0.05 : 0));
+    const camYaw = this.yaw + M * Math.cos(ph) * (0.0024 + 0.003 * R) * amp, camRoll = M * (-Math.sin(ph - 0.3) * (0.0045 + 0.0075 * R) * amp - this.tilt);
     // The picture.
-    const W = window.innerWidth, H = window.innerHeight, dpr = Math.min(this.touch ? 1.25 : 1.5, window.devicePixelRatio || 1) * (this.slow > 0.5 ? 0.72 : 1);
-    this.slow = this.slow * 0.96 + (dt > 0.042 ? 1 : 0) * 0.04;
-    const fov = W < H ? 78 : 64;
+    if (ready && this.rideTo < 0 && !busy) this.rate.tick(performance.now());
+    else this.rate.rest();
+    const W = window.innerWidth, H = window.innerHeight, dpr = Math.min(this.touch ? 1.25 : 1.5, window.devicePixelRatio || 1) * this.rate.sharp;
+    v.level = this.rate.level;
+    const fov = (W < H ? 78 : 64) + M * this.runK * 5;
     v3.resize(W, H, dpr);
     v3.setPlayer(g.player, g.player.klass);
     this.fx.length = 0;
     for (const e of g.fx) this.fx.push(e);
     g.fx.length = 0;
-    const p = g.player, L = p.stats.length, lx = L / 2 - (this.z * L) / (38 * CELL), lz = (this.x * p.stats.width) / (18 * CELL), yaw = Math.atan2(Math.cos(this.yaw), -Math.sin(this.yaw));
-    const roll = Math.sin(this.time * 0.7) * 0.004;
-    if (!inside) v3.render(g, { yaw, pitch: this.pitch, dist: 0, time: this.time, dt, spot: { lx, lz, h: this.y + eye, yaw, pitch: this.pitch, fov, roll }, search: !!g.helm.search, deck: !!g.helm.deckLights, beacon: !!g.helm.beacons }, this.fx);
-    else if (ready) {
-      const me = { x: this.x, z: this.z, y: eye, yaw: this.yaw, pitch: this.pitch, fov };
+    const p = g.player, L = p.stats.length, lx = L / 2 - (camZ * L) / (38 * CELL), lz = (camX * p.stats.width) / (18 * CELL), yaw = Math.atan2(Math.cos(camYaw), -Math.sin(camYaw));
+    const roll = Math.sin(this.time * 0.7) * 0.004 + camRoll;
+    const self: Self = { x: camX, z: camZ, y: 0, eye, yaw: this.yaw, pitch: camPitch, gait: { phase: this.stride, speed: this.pace, run: this.runK }, way: this.pace > 0.3 ? Math.atan2(sideways, this.vx * fx + this.vz * fz) : 0, dip: this.dip, lean: this.lean * 0.12 + (lever ? 0.22 - lever.s * 0.2 : 0), doing: this.doing, t: this.doT, lever };
+    if (!inside) {
+      v3.render(g, { yaw, pitch: camPitch, dist: 0, time: this.time, dt, spot: { lx, lz, h: this.y + eye, yaw, pitch: camPitch, fov, roll }, search: !!g.helm.search, deck: !!g.helm.deckLights, beacon: !!g.helm.beacons }, this.fx);
+      v.renderSelf(self, { x: camX, y: eye, z: camZ, roll: camRoll, fov }, dt, W, H, v3.daylight);
+    } else if (ready) {
+      const me = { x: camX, z: camZ, y: eye, yaw: camYaw, pitch: camPitch, fov, roll: camRoll, self };
       v.update(g, ab, me, dt, W, H);
-      const out = v.wantsOutside(me) || !this.lit;
+      // (The painted country serves at the far windows, and at all of them when the pace is short.)
+      const out = (this.rate.level < 2 && v.wantsOutside(me)) || !this.lit;
       this.lit = true;
-      if (out) v3.render(g, { yaw, pitch: this.pitch, dist: 0, time: this.time, dt, spot: { lx, lz, h: p.deckY(v.deck) + eye, yaw, pitch: this.pitch, fov, roll }, inside: true }, this.fx);
+      if (out) v3.render(g, { yaw, pitch: camPitch, dist: 0, time: this.time, dt, spot: { lx, lz, h: p.deckY(v.deck) + eye, yaw, pitch: camPitch, fov, roll }, inside: true }, this.fx);
       v.render(out, v3.daylight);
     }
     // Words.
@@ -555,7 +661,7 @@ if (v.deck === 0) return TITAN_LIFTS.find((_, i) => Math.hypot(this.x - this.hat
     const top = `<b>${esc(bay?.name ?? (own === LIFT ? 'Lift' : v.deck === 0 ? 'Open Roof' : 'The Spine'))}</b><span><i style="background:${info.color}"></i>${esc(info.name)} deck · ${v.deck ? v.hands.length : ab.perDeck()[0]} aboard here</span>`;
     if (this.topL.innerHTML !== top) this.topL.innerHTML = top;
     const fires = g.titan.fire.filter((q) => q > 0).length, hp = Math.round((p.hp / p.stats.maxHp) * 100);
-    const vit = `<span class="${hp < 35 ? 'bad' : ''}">HULL ${hp}%</span><span>${Math.round(Math.abs(p.speed) * 3.6)} KM/H</span>${fires ? `<span class="bad">${fires} FIRE${fires > 1 ? 'S' : ''}: ${esc([...new Set(g.titan.fire.map((q, i) => (q > 0 ? TITAN_DECK_INFO[Math.floor(i / 3) + 1]?.name ?? '' : '')).filter(Boolean))].join(', '))}</span>` : ''}`;
+    const vit = `${DEV ? `<span>${Math.round(this.rate.fps)} FPS${this.rate.level ? ` · DETAIL -${this.rate.level}` : ''}</span>` : ''}<span class="${hp < 35 ? 'bad' : ''}">HULL ${hp}%</span><span>${Math.round(Math.abs(p.speed) * 3.6)} KM/H</span>${fires ? `<span class="bad">${fires} FIRE${fires > 1 ? 'S' : ''}: ${esc([...new Set(g.titan.fire.map((q, i) => (q > 0 ? TITAN_DECK_INFO[Math.floor(i / 3) + 1]?.name ?? '' : '')).filter(Boolean))].join(', '))}</span>` : ''}`;
     if (this.vit.innerHTML !== vit) this.vit.innerHTML = vit;
     this.drawMap(g);
   }

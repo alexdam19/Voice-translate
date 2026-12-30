@@ -24,6 +24,8 @@ export interface Station {
   bay: number;
   /** The fitting it's at. */
   at: string;
+  /** How high the work is (metres), where it isn't the usual. */
+  h?: number;
 }
 export interface Lamp {
   x: number;
@@ -64,15 +66,15 @@ export const THEMES: Record<number, Theme> = {
 };
 
 /** What a fitting asks of whoever uses it: the pose, how far back from its origin they are, and how high. */
-const USE: Record<string, { pose: Pose; dx?: number; y?: number; turn?: boolean; dz?: number }[]> = {
-  console: [{ pose: 'console' }], helm: [{ pose: 'console', dx: 0.02 }], chart: [{ pose: 'console', dx: -1.3 }], bigscreen: [{ pose: 'clip', dx: -1.3 }], servers: [{ pose: 'wrench', dx: -0.85 }], switchgear: [{ pose: 'wrench', dx: -0.85 }],
-  mess: [{ pose: 'eat', dx: 0 }], table: [], sofa: [{ pose: 'sit', dx: 0.0, turn: true, dz: -0.45, y: -0.02 }, { pose: 'sit', dx: 0.0, turn: true, dz: 0.45, y: -0.02 }], galley: [{ pose: 'cook' }], bar: [{ pose: 'eat', y: 0.3, dz: 0 }, { pose: 'eat', y: 0.3, dz: -0.8 }],
-  bed: [{ pose: 'clip' }], cabinet: [{ pose: 'clip', dx: -0.75 }], planter: [{ pose: 'cook' }], locker: [{ pose: 'stand', dx: -0.8 }], shelfbooks: [{ pose: 'clip', dx: -0.75 }],
-  bench: [{ pose: 'lift' }], treadmill: [{ pose: 'walk', dx: 0.12, y: 0.19 }], bag: [{ pose: 'hammer', dx: 0 }], washer: [{ pose: 'cook', dx: -0.8 }],
-  workbench: [{ pose: 'hammer' }], lathe: [{ pose: 'wrench' }], forge: [{ pose: 'hammer', dx: -0.15 }], press: [{ pose: 'pump', dx: -0.1 }], shelves: [{ pose: 'clip', dx: -0.95 }], ammo: [{ pose: 'lift', dx: -0.95 }],
-  engine: [{ pose: 'wrench', dx: -1.42, dz: -0.8 }, { pose: 'clip', dx: 1.42, dz: 0.6, turn: true }, { pose: 'pump', dx: -1.42, dz: 1 }], turbine: [{ pose: 'wrench', dx: -1.35 }, { pose: 'clip', dx: 1.35, turn: true, dz: 0.7 }], reactor: [{ pose: 'clip', dx: -1.6 }, { pose: 'wrench', dx: 1.5, turn: true }], shieldgen: [{ pose: 'clip', dx: -1.4 }], crystal: [{ pose: 'talk', dx: -1.4 }],
-  boiler: [{ pose: 'wrench', dx: -0.85 }], pump: [{ pose: 'pump' }], tank: [{ pose: 'clip', dx: -1.15 }], refinery: [{ pose: 'wrench', dx: -0.05 }], drillrig: [{ pose: 'drill', dx: -0.05 }], labtable: [{ pose: 'console' }],
-  gunrack: [{ pose: 'clip', dx: -0.8 }], desk: [{ pose: 'sit', y: 0.0 }], board: [{ pose: 'guard', dx: -1.1 }], jukebox: [{ pose: 'stand', dx: -0.9 }], crates: [{ pose: 'lift', dx: -1.15 }], drums: [], pot: [],
+const USE: Record<string, { pose: Pose; dx?: number; y?: number; turn?: boolean; dz?: number; h?: number }[]> = {
+  console: [{ pose: 'console' }], helm: [{ pose: 'steer', dx: 0.02 }], chart: [{ pose: 'plot', dx: -1.3 }], bigscreen: [{ pose: 'clip', dx: -1.3 }], servers: [{ pose: 'wrench', dx: -0.85 }], switchgear: [{ pose: 'wrench', dx: -0.85 }],
+  mess: [{ pose: 'eat', dx: 0 }], table: [], sofa: [{ pose: 'sit', dx: 0.0, turn: true, dz: -0.45, y: -0.02 }, { pose: 'sit', dx: 0.0, turn: true, dz: 0.45, y: -0.02 }], galley: [{ pose: 'cook', dz: -0.5 }, { pose: 'tend', dz: 0.36, h: 0.95 }], bar: [{ pose: 'eat', y: 0.3, dz: 0 }, { pose: 'eat', y: 0.3, dz: -0.8 }],
+  bed: [{ pose: 'clip' }], cabinet: [{ pose: 'clip', dx: -0.75 }], planter: [{ pose: 'tend', h: 1.45 }, { pose: 'tend', dz: 0.7, h: 1.4 }], locker: [{ pose: 'stand', dx: -0.8 }], shelfbooks: [{ pose: 'clip', dx: -0.75 }],
+  bench: [{ pose: 'curl', dx: -0.15 }], treadmill: [{ pose: 'jog', dx: 0.12, y: 0.19 }], bag: [{ pose: 'punch', dx: 0 }], washer: [{ pose: 'tend', dx: -0.8, dz: -0.33, h: 1.22 }],
+  workbench: [{ pose: 'hammer' }], lathe: [{ pose: 'tend', dx: 0.03, h: 0.98 }], forge: [{ pose: 'hammer', dx: -0.47, dz: -1.25, h: 0.73 }], press: [{ pose: 'tend', dx: -0.02, h: 0.8 }], shelves: [{ pose: 'clip', dx: -0.95 }], ammo: [{ pose: 'lift', dx: -0.95 }],
+  engine: [{ pose: 'wrench', dx: -1.42, dz: -0.8 }, { pose: 'clip', dx: 1.42, dz: 0.6, turn: true }, { pose: 'wrench', dx: -1.42, dz: 1, h: 0.95 }], turbine: [{ pose: 'wrench', dx: -1.35 }, { pose: 'clip', dx: 1.35, turn: true, dz: 0.7 }], reactor: [{ pose: 'clip', dx: -1.6 }, { pose: 'wrench', dx: 1.5, turn: true }], shieldgen: [{ pose: 'clip', dx: -1.4 }], crystal: [{ pose: 'talk', dx: -1.4 }],
+  boiler: [{ pose: 'wrench', dx: -0.85 }], pump: [{ pose: 'pump', dx: -0.1, dz: -0.3 }], tank: [{ pose: 'clip', dx: -1.15 }], refinery: [{ pose: 'wrench', dx: -0.05 }], drillrig: [{ pose: 'drill', dx: -0.05 }], labtable: [{ pose: 'tend', h: 0.97 }],
+  gunrack: [{ pose: 'clip', dx: -0.8 }], desk: [{ pose: 'write', y: 0.0 }], board: [{ pose: 'guard', dx: -1.1 }], jukebox: [{ pose: 'stand', dx: -0.9 }], crates: [{ pose: 'lift', dx: -1.15 }], drums: [], pot: [],
   bunk: [{ pose: 'sleep', dx: 0.93, y: 0.55 }, { pose: 'sleep', dx: 0.93, y: 1.51 }],
 };
 
@@ -169,7 +171,7 @@ export function fitOut(p: DeckPlan): Fitted {
     if (f?.lamp) out.lamps.push({ x: at(0.2, 0)[0], y: f.lamp[1], z: at(0.2, 0)[1], col: f.lamp[0], power: f.lamp[2], flicker: kind === 'forge' || kind === 'boiler' });
     for (const u of USE[kind] ?? (kind.startsWith('veh_') ? [{ pose: 'weld' as Pose, dx: -1.7 }, { pose: 'wrench' as Pose, dx: 1.7, turn: true }] : [])) {
       const [sx, sz] = at(u.dx ?? 0, u.dz ?? 0);
-      if (ownerAt(p, sx, sz) === bay) out.stations.push({ pose: u.pose, x: sx, y: y + (u.y ?? 0), z: sz, rot: rot + (u.turn ? Math.PI : 0), bay, at: kind });
+      if (ownerAt(p, sx, sz) === bay) out.stations.push({ pose: u.pose, x: sx, y: y + (u.y ?? 0), z: sz, rot: rot + (u.turn ? Math.PI : 0), bay, at: kind, h: u.h });
     }
   };
   for (const b of p.bays) {

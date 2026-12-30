@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CROWNS, isScenery, SCENERY, scenery, sceneryMaterial } from './scenery';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CH, OBS, TER, ZONE, type Building, type GameMap } from '../../shared/map';
-import { BLOCK, crownName, groundLevel, SHARP, Terrain2D, vnoise, type Ground3D } from '../px/terrain2d';
+import { BLOCK, crownName, groundLevel, SHARP, Terrain2D, vnoise, type Ground3D, type Steps } from '../px/terrain2d';
 import { hash2 } from '../px/pixels';
 import { facadeTex, roofTex, type Facade, type Roof } from './textures';
 import { inFront } from '../../shared/compound';
@@ -245,6 +245,8 @@ export class World3D {
   private mats = new Mats();
   private editSeen = 0;
   private map: GameMap;
+  /** The block being built. */
+  private job: { bx: number; by: number; near: boolean; dirty: boolean; steps: Steps<Block3D | null> } | null = null;
   time = 0;
   /** The Mega Hangar (its base is built as models by Compound3D, not from the map's tiles). */
   home: { x: number; y: number } | null = null;
@@ -258,6 +260,7 @@ export class World3D {
     if (map === this.map) return;
     this.map = map;
     this.terrain.setMap(map);
+    this.job = null;
     for (const b of this.blocks.values()) this.drop(b);
     this.blocks.clear();
   }
@@ -274,8 +277,9 @@ export class World3D {
     for (let i = edits.length - fresh; i < edits.length; i++) {
       const k = edits[i];
       const ccx = k % 8192, ccy = Math.floor(k / 8192);
-      const b = this.blocks.get(key(Math.floor((ccx * CH) / BLOCK), Math.floor((ccy * CH) / BLOCK)));
+      const bx = Math.floor((ccx * CH) / BLOCK), by = Math.floor((ccy * CH) / BLOCK), b = this.blocks.get(key(bx, by));
       if (b) b.stale = true;
+      if (this.job && this.job.bx === bx && this.job.by === by) this.job.dirty = true;
     }
     this.editSeen = editCount;
     this.terrain.beginFrame();
@@ -301,17 +305,32 @@ export class World3D {
       }
     }
     todo.sort((a, b) => a.d - b.d);
+    // One block at a time, in slices: left where it is when this frame's time is up.
     const t0 = performance.now();
-    let n = 0;
-    for (const t of todo) {
-      if (n > 0 && performance.now() - t0 > budgetMs) break;
-      const old = this.blocks.get(key(t.bx, t.by));
-      const nb = this.build(t.bx, t.by, t.near, t.fine);
+    const spent = (): boolean => performance.now() - t0 > budgetMs;
+    if (this.job && !todo.some((t) => t.bx === this.job!.bx && t.by === this.job!.by && t.near === this.job!.near)) this.job = null;
+    const did = new Set<number>();
+    let i = 0;
+    while (!spent()) {
+      if (!this.job) {
+        const t = todo[i++];
+        if (!t) break;
+        if (did.has(key(t.bx, t.by))) continue;
+        this.job = { bx: t.bx, by: t.by, near: t.near, dirty: false, steps: this.build(t.bx, t.by, t.near, t.fine) };
+      }
+      const job = this.job;
+      let done = job.steps.next();
+      while (!done.done && !spent()) done = job.steps.next();
+      if (!done.done) break;
+      this.job = null;
+      did.add(key(job.bx, job.by));
+      const nb = done.value;
       if (!nb) continue;
+      const k = key(job.bx, job.by), old = this.blocks.get(k);
+      nb.stale = job.dirty;
       if (old) this.drop(old);
-      this.blocks.set(key(t.bx, t.by), nb);
+      this.blocks.set(k, nb);
       this.root.add(nb.group);
-      n++;
     }
     for (const b of this.blocks.values()) b.group.position.set(b.bx * BLOCK - ox, 0, b.by * BLOCK - oz);
   }
@@ -334,7 +353,7 @@ export class World3D {
     });
   }
 
-  private build(bx: number, by: number, near: boolean, fine = true): Block3D | null {
+  private *build(bx: number, by: number, near: boolean, fine = true): Steps<Block3D | null> {
     const group = new THREE.Group();
     const x0 = bx * BLOCK, y0 = by * BLOCK;
     if (near) {
@@ -343,16 +362,22 @@ export class World3D {
         const o = this.map.inside(tx, ty) ? this.map.getObs(tx, ty) : 0;
         return o === OBS.WALL || o === OBS.RUIN || o === OBS.BASTION || o === OBS.STRUCT;
       };
-      const gd = this.terrain.ground3D(bx, by, 2, built);
-      group.add(this.groundMesh(gd.h, gd.canvas, fine ? 1 : 2, true));
+      const gd = yield* this.terrain.ground3D(bx, by, 2, built);
+      group.add(yield* this.groundMesh(gd.h, gd.canvas, fine ? 1 : 2, true));
+      yield;
       this.liquids(group, gd, x0, y0);
+      yield;
       this.buildings(group, gd, x0, y0, bx, by);
+      yield;
       this.nature(group, gd, x0, y0, fine);
+      yield;
       this.props(group, x0, y0);
     } else {
+      yield* this.terrain.prepare(bx, by);
       const tex = this.terrain.get(bx, by, 0, 2);
       if (!tex) return null;
-      group.add(this.groundMesh(this.farHeights(bx, by, 4), tex, 4, false));
+      yield;
+      group.add(yield* this.groundMesh(this.farHeights(bx, by, 4), tex, 4, false));
     }
     return { bx, by, near, group, stale: false };
   }
@@ -399,7 +424,8 @@ export class World3D {
   }
 
   /** A block's ground as a height grid, textured, with rock strata on the steep faces. */
-  private groundMesh(h: Float32Array, canvas: HTMLCanvasElement, step: number, near: boolean): THREE.Mesh {
+  private *groundMesh(h: Float32Array, canvas: HTMLCanvasElement, step: number, near: boolean): Steps<THREE.Mesh> {
+    yield;
     const n = BLOCK / step;
     const N1 = n + 1;
     // Heights may come at 1 m for a coarser mesh: sample them.
@@ -418,8 +444,10 @@ export class World3D {
         uv[q * 2 + 1] = 1 - j / n;
       }
     }
+    yield;
     const idx: number[] = [];
     for (let j = 0; j < n; j++) {
+      if (j % 32 === 31) yield;
       for (let i = 0; i < n; i++) {
         const a = j * N1 + i, b = a + 1, c = a + N1, d = c + 1;
         // Split along the shorter diagonal (cliffs keep their edges).
@@ -448,11 +476,14 @@ export class World3D {
         idx.push(a, v - 2, b, b, v - 2, v - 1);
       }
     }
+    yield;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setIndex(idx);
+    yield;
     g.computeVertexNormals();
+    yield;
     // Steep faces: darker, banded with strata.
     const nor = g.attributes.normal as THREE.BufferAttribute;
     const col = new Float32Array(pos.length);

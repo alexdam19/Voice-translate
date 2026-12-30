@@ -24,9 +24,12 @@ export interface ManJoints {
   chest: number;
   head: number;
   jaw: number;
-  arms: { sh: number; el: number; ha: number }[];
-  legs: { hip: number; kn: number; ft: number }[];
+  /** (Collarbone, the turn of the forearm, and the fingers, thumb first, on those who have them.) */
+  arms: { sh: number; el: number; ha: number; cl?: number; tw?: number; fing?: number[][] }[];
+  legs: { hip: number; kn: number; ft: number; toe?: number }[];
   hipY: number;
+  /** A whole skeleton (see human.ts), posed by motion.ts. */
+  body?: { spine: number; neck: number };
 }
 
 /** Fineness: 0 far off, 1 as usual, 2 close up. */

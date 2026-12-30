@@ -171,7 +171,8 @@ export class GameMap {
   readonly size: number;
   readonly cps: number;
   private chunks: (MapChunk | undefined)[];
-  private live = 0;
+  /** The slots of `chunks` in use (going over all of them takes long: the world has millions). */
+  private live = new Set<number>();
   private tick = 0;
   filler: ChunkFiller | null;
   /** Called when a chunk is generated (feature streaming hooks in here). */
@@ -203,7 +204,7 @@ export class GameMap {
     const n = CH * CH;
     c = { cx, cy, ter: new Uint8Array(n), obs: new Uint8Array(n), oh: new Uint8Array(n), zone: new Uint8Array(n), props: [], buildings: [], touched: false, clear: new Map(), used: this.tick };
     this.chunks[k] = c;
-    this.live++;
+    this.live.add(k);
     if (this.filler) this.filler(c, this);
     this.onChunk?.(c);
     return c;
@@ -216,7 +217,7 @@ export class GameMap {
   }
 
   get loaded(): number {
-    return this.live;
+    return this.live.size;
   }
 
   getTer(tx: number, ty: number): number {
@@ -296,8 +297,8 @@ export class GameMap {
 
   /** Drops cached clearance. Crushing obstacles only changes the non-crush modes. */
   invalidateNav(onlyObstacleModes = false): void {
-    for (const c of this.chunks) {
-      if (!c) continue;
+    for (const k of this.live) {
+      const c = this.chunks[k]!;
       if (!onlyObstacleModes) c.clear.clear();
       else for (const m of [...c.clear.keys()]) if (!isCrushMode(m)) c.clear.delete(m);
     }
@@ -327,18 +328,18 @@ export class GameMap {
     this.tick++;
     const kx = Math.floor(x / CH), ky = Math.floor(y / CH);
     const r = Math.ceil(keep / CH);
-    for (let k = 0; k < this.chunks.length; k++) {
-      const c = this.chunks[k];
-      if (!c || c.touched) continue;
+    for (const k of this.live) {
+      const c = this.chunks[k]!;
+      if (c.touched) continue;
       if (Math.abs(c.cx - kx) <= r && Math.abs(c.cy - ky) <= r) continue;
       this.chunks[k] = undefined;
-      this.live--;
+      this.live.delete(k);
     }
   }
 
   /** Every chunk in memory. */
   *loadedChunks(): IterableIterator<MapChunk> {
-    for (const c of this.chunks) if (c) yield c;
+    for (const k of [...this.live].sort((a, b) => a - b)) yield this.chunks[k]!;
   }
 
   /** Two-pass 3-4 chamfer distance transform over the chunk plus a margin. */

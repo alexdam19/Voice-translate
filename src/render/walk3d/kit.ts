@@ -527,7 +527,9 @@ export const FITS: Record<string, Fit> = {
       for (let i = 0; i < 9; i++) k.ring(0, [0.7, 0.5, -0.53 + i * 0.055], 0.245, 0.01, [0, 0, 1], tint(c, -0.2), 'paint');
       wheel(k, 0.52, 1.35, 0.24, 0.15);
       gauge(k, 0.58, 1.02, 0.24, 0.075, -0.5);
-      k.rod(0, [0.5, 0.75, -0.3], [0.36, 1.05, -0.3], 0.018, 0.018, STEEL, 'chrome', 8).rod(0, [0.36, 1.05, -0.5], [0.36, 1.05, -0.1], 0.02, 0.02, RUBBER, 'rubber', 8);
+      // (Its handle is a piece of its own: it moves. See tools.ts.)
+      for (const s of S) k.block(0, [0.5, 0.72, -0.3 + s * 0.035], [0.045, 0.06, 0.01], IRON);
+      k.rod(0, [0.5, 0.75, -0.36], [0.5, 0.75, -0.24], 0.014, 0.014, STEEL, 'chrome', 8);
     },
   },
   tank: {

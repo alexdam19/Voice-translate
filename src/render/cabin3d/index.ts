@@ -436,7 +436,7 @@ export class Cabin3D {
     fog.density = this.fogBase / (1 + Math.max(0, eh - base - H - 10) / 220);
     // World.
     this.world.home = g.mode === 'world' ? g.gen.hangar : null;
-    this.world.update(g.edits, g.editCount, ex, ey, this.ox, this.oz, this.world.count < 20 ? 60 : 9);
+    this.world.update(g.edits, g.editCount, ex, ey, this.ox, this.oz, this.world.count < 20 ? 60 : v.spot ? 3 : 6);
     this.compound.update(g, this.ox, this.oz, v.time);
     // Ships.
     const seen = new Set<number>();
@@ -595,7 +595,7 @@ export class Cabin3D {
       const own = v.dist < 200;
       for (const [i, pt] of ship.posts.entries()) {
         const w = p.toWorld(pt.lx, pt.lz);
-        this.creatures.add({ ...person('soldier', i % 3, 'guard'), x: w.x, y: w.y, z: base + H + 0.2, rot: p.rot + pt.face, len: 1.9, phase: v.time * 0.12 + i * 0.3 }, this.ox, this.oz, own);
+        this.creatures.add({ ...person('soldier', i % 3, 'guard'), x: w.x, y: w.y, z: base + H + 0.2, rot: p.rot + pt.face, len: 1.9, phase: v.time * 0.25 + i * 0.3 }, this.ox, this.oz, own);
       }
       ship.beats.forEach((b, i) => {
         const len = Math.hypot(b.bx - b.ax, b.bz - b.az) || 1;
@@ -613,7 +613,7 @@ export class Cabin3D {
       const dist = Math.hypot(r.x - ex, r.y - ey);
       if (dist > 600) continue;
       const moving = r.walking ? Math.atan2(r.ty - r.y, r.tx - r.x) : r.face < 0 ? Math.PI : 0;
-      this.creatures.add({ ...person(RES_KIT[r.kind], r.skin % 3, r.walking ? 'walk' : RES_KIT[r.kind] === 'soldier' ? 'guard' : 'talk'), x: r.x, y: r.y, z: groundLevel(r.x, r.y), rot: moving, len: 1.85, phase: r.walking ? r.anim * 0.9 : v.time * 0.12 + r.skin * 0.21 }, this.ox, this.oz, dist < 120);
+      this.creatures.add({ ...person(RES_KIT[r.kind], r.skin % 3, r.walking ? 'walk' : RES_KIT[r.kind] === 'soldier' ? 'guard' : 'talk'), x: r.x, y: r.y, z: groundLevel(r.x, r.y), rot: moving, len: 1.85, phase: r.walking ? r.anim * 0.9 : v.time * 0.27 + r.skin * 0.21 }, this.ox, this.oz, dist < 120);
     }
     // Its war machines: the walkers and mechs striding their beats, the patrol tanks and the APC.
     for (const m of g.compound.machines) {

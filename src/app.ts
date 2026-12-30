@@ -602,6 +602,7 @@ export class App {
   /* Frame                                                             */
   /* ---------------------------------------------------------------- */
 
+  private hudT = 0;
   private frame(now: number): void {
     requestAnimationFrame((t) => this.frame(t));
     const dt = Math.min(0.1, (now - (this.last || now)) / 1000);
@@ -664,7 +665,12 @@ export class App {
       // On foot aboard: the ship carries on under her own helm, and her crew go about their work round you.
       this.aboard.update(g, paused ? 0 : dt);
       this.walk.update(g, this.aboard, paused ? 0 : dt, this.uiBlocking);
-      this.hud.update(g, dt, this.village);
+      // (The overhead view's own dials are behind this one: a few times a second keeps them right.)
+      this.hudT += dt;
+      if (this.hudT > 0.15 || this.uiBlocking) {
+        this.hud.update(g, this.hudT, this.village);
+        this.hudT = 0;
+      }
       this.panels.tick();
       this.audio.engine(g.player.speed, !g.player.dead && !paused);
       this.autosave(dt);

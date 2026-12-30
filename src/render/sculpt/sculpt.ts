@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Skin } from './loft';
 
 /**
  * Sculpting in code. A model is laid out as a skeleton and a set of simple masses (ellipsoids, tapered limbs, rounded
@@ -176,6 +177,9 @@ export class Sculpt {
   /** Stand-ins for the hard parts, for occlusion only. */
   private shade: Mass[] = [];
   private solids: Solid[] = [];
+  /** Ringed skins (see loft.ts), and which part of the body each stand-in for shade is. */
+  private skins: Skin[] = [];
+  private parts = new Map<Mass, number>();
   readonly q: number;
 
   constructor(readonly opt: SculptOpts) {
@@ -249,6 +253,21 @@ export class Sculpt {
   /** A slab with rounded edges (half sizes). */
   slab(bone: number, c: V3, h: V3, round: number, col: string, o: MassOpts = {}): this {
     this.masses.push(this.mass(2, bone, c, [0, 0, 0], h[0], h[1], h[2], Math.min(round, h[0], h[1], h[2]), col, o));
+    return this;
+  }
+
+  /** A ringed skin over the skeleton: a body, or what it wears. */
+  skin(k: Skin): this {
+    this.skins.push(k);
+    return this;
+  }
+
+  /** Something that only casts its shade on the skins round it (part `tag` of the body): an egg, or a limb to `b`. */
+  stand(tag: number, a: V3, r: V3 | number, b?: V3, rb?: number): this {
+    const q: V3 = typeof r === 'number' ? [r, r, r] : r;
+    const m = b ? this.mass(1, 0, a, [b[0] - a[0], b[1] - a[1], b[2] - a[2]], q[0], rb ?? q[0], 0, 0, '#000000', {}) : this.mass(0, 0, a, [0, 0, 0], q[0], q[1], q[2], 0, '#000000', {});
+    this.shade.push(m);
+    this.parts.set(m, tag);
     return this;
   }
 
@@ -449,12 +468,13 @@ export class Sculpt {
       const ms = this.masses.filter((m) => m.g === g);
       if (ms.some((m) => !m.cut && !m.paint)) yield* this.flesh(ms, this.opt.cell * (this.fine.get(g) ?? 1), pos, nor, col, surf, si, sw, idx);
     }
+    for (const k of this.skins) yield* this.wrap(k, pos, nor, col, surf, si, sw, idx);
     // The hard parts: shaded by the flesh and by one another.
     const all = [...this.masses.filter((m) => !m.paint && !m.cut), ...this.shade];
     const act: Mass[] = [];
     let ns = 0;
     for (const s of this.solids) {
-      if (++ns % 12 === 0) yield;
+      if (++ns % 4 === 0) yield;
       const g = s.g;
       const p = g.attributes.position as THREE.BufferAttribute, n = g.attributes.normal as THREE.BufferAttribute;
       const base = pos.length / 3;
@@ -485,15 +505,51 @@ export class Sculpt {
       else for (let i = 0; i < p.count; i++) idx.push(base + i);
       g.dispose();
     }
+    yield;
     const out = new THREE.BufferGeometry();
     out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     out.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(nor, (v) => Math.round(Math.max(-1, Math.min(1, v)) * 127)), 3, true));
+    yield;
     out.setAttribute('color', new THREE.BufferAttribute(Uint8Array.from(col, (v) => Math.round(Math.sqrt(Math.max(0, Math.min(1, v))) * 255)), 3, true));
     out.setAttribute('surf', new THREE.BufferAttribute(Uint8Array.from(surf, (v, i) => (i % 4 === 3 ? v * 16 : Math.round(v * 255))), 4, true));
+    yield;
     out.setAttribute('skinIndex', new THREE.BufferAttribute(Uint8Array.from(si), 4));
     out.setAttribute('skinWeight', new THREE.BufferAttribute(Uint8Array.from(sw, (v) => Math.round(v * 255)), 4, true));
+    yield;
     out.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     return out;
+  }
+
+  /** A ringed skin's points: smooth normals, and the shade of the rest of the body. */
+  private *wrap(k: Skin, pos: number[], nor: number[], col: number[], surf: number[], si: number[], sw: number[], idx: number[]): Generator<void> {
+    const base = pos.length / 3, n = k.col.length, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(k.pos, 3));
+    g.setIndex(k.idx);
+    g.computeVertexNormals();
+    const N = g.attributes.normal.array;
+    for (let i = 0; i < n; i++) {
+      if (i % 260 === 0) yield;
+      const x = k.pos[i * 3], y = k.pos[i * 3 + 1], z = k.pos[i * 3 + 2], a = N[i * 3], b = N[i * 3 + 1], c = N[i * 3 + 2];
+      let occ = 0;
+      for (let q = 1; q <= 3; q++) {
+        const t = 0.045 * q * q;
+        let d = 1e9;
+        for (const m of this.shade) if (this.parts.has(m) && !(this.parts.get(m)! & k.tag[i])) d = Math.min(d, distTo(m, x + a * t, y + b * t, z + c * t));
+        occ += (Math.max(0, t - Math.max(d, -0.1)) / t) * [0, 0.3, 0.2, 0.14][q];
+      }
+      const s = this.surf(k.kind[i]), h = lin(k.col[i]), w = Math.max(0.3, 1 - occ) * (0.82 + 0.18 * (b * 0.5 + 0.5)) * (1 + noise3(x * 2.4, y * 2.4, z * 2.4) * 0.035);
+      pos.push(x, y, z);
+      nor.push(a, b, c);
+      col.push(h.r * w, h.g * w, h.b * w);
+      surf.push(s[0], s[1], s[2], s[3]);
+      const top = [...k.w[i]].filter((q) => q[1] > 0.015).sort((p, q) => q[1] - p[1]).slice(0, 4), sum = top.reduce((p, q) => p + q[1], 0) || 1;
+      for (let q = 0; q < 4; q++) {
+        si.push(top[q]?.[0] ?? 0);
+        sw.push((top[q]?.[1] ?? 0) / sum);
+      }
+    }
+    for (const i of k.idx) idx.push(base + i);
+    g.dispose();
   }
 
   /** Skins the field: a coarse look for where the surface runs, then a fine net over it. */
@@ -691,6 +747,7 @@ export class Sculpt {
           mesh.geometry = r.value;
           this.masses = this.shade = [];
           this.solids = [];
+          this.skins = [];
           return (this.ready = true);
         }
       } while (performance.now() - t0 < ms);

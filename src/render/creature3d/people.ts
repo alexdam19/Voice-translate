@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { human } from './human';
 import type { Built, Lod, ManJoints } from './kit';
+import { poseHuman, type Motion } from './motion';
 import { buildRig, type Spec } from './rigs';
 
 /** Our own people as models: who's under the uniform, and how each job is done. */
@@ -14,7 +16,7 @@ export interface Look {
   cut: NonNullable<Spec['cut']>;
 }
 
-const SKINS = ['#e0b090', '#c8906a', '#a87048', '#7a4a30', '#5a3422', '#d8a078'];
+const SKINS = ['#e0b090', '#c8906a', '#a87048', '#7a5038', '#5c4030', '#d8a078'];
 const HAIR = ['#1a120c', '#3a2416', '#6a4424', '#a87838', '#8a8680', '#5a2014'];
 const CUTS: Look['cut'][] = ['short', 'crop', 'bun', 'beard', 'long', 'short', 'bald', 'beard'];
 /** Tan and orange cloth is dyed down to a deep brown: plain fabric near the colour of skin reads as no clothes at all. */
@@ -26,7 +28,7 @@ function cloth(c: string): string {
 /** Someone's looks, always the same for the same number. */
 export function lookOf(id: number, kit: Kit, body: string, accent: string): Look {
   const h = Math.imul(id + 7, 2654435761) >>> 0;
-  return { kit, body: kit === 'robot' ? body : cloth(body), accent, skin: SKINS[h % 6], hair: HAIR[(h >>> 5) % 6], cut: CUTS[(h >>> 9) % 8] };
+  return { kit, body: kit === 'robot' ? body : cloth(body), accent, skin: SKINS[h % 6], hair: HAIR[h % 6 > 1 && h % 6 < 5 ? [0, 1, 4][(h >>> 5) % 3] : (h >>> 5) % 6], cut: CUTS[(h >>> 9) % 8] };
 }
 export function personSpec(l: Look, weapon: Spec['weapon'] = 'none'): Spec {
   const bot = l.kit === 'robot';
@@ -42,14 +44,15 @@ const cache = new Map<string, Built>();
 export function personModel(l: Look, lod: Lod, weapon: Spec['weapon'] = 'none'): Built {
   const key = `${l.kit}|${l.body}|${l.accent}|${l.skin}|${l.hair}|${l.cut}|${weapon}|${lod}`;
   let b = cache.get(key);
-  if (!b) cache.set(key, (b = buildRig(personSpec(l, weapon), lod)));
+  if (!b) cache.set(key, (b = l.kit === 'robot' ? buildRig(personSpec(l, weapon), lod) : human(personSpec(l, weapon), lod)));
   return b;
 }
 
-export type Act = 'walk' | 'stand' | 'guard' | 'console' | 'sit' | 'eat' | 'sleep' | 'hammer' | 'weld' | 'carry' | 'gun' | 'cook' | 'drill' | 'hose' | 'pump' | 'wrench' | 'talk' | 'salute' | 'clip' | 'lift';
+export type Act = 'walk' | 'stand' | 'guard' | 'console' | 'sit' | 'eat' | 'sleep' | 'hammer' | 'weld' | 'carry' | 'gun' | 'cook' | 'drill' | 'hose' | 'pump' | 'wrench' | 'talk' | 'salute' | 'clip' | 'lift' | 'steer' | 'plot' | 'write' | 'tend' | 'punch' | 'curl' | 'jog';
 
 /** Puts a person's joints into what they're doing at time `t` (seconds), offset `id` so no two move alike. `look`: turn of the head to face you. */
-export function posePerson(j: THREE.Object3D[], m: ManJoints, act: Act, t: number, id: number, look = 0, lookUp = 0): void {
+export function posePerson(j: THREE.Object3D[], m: ManJoints, act: Act, t: number, id: number, look = 0, lookUp = 0, more?: Motion): void {
+  if (m.body) return poseHuman(j, m, act, t, id, { look, lookUp, ...more });
   const o = id * 1.7, br = Math.sin(t * 1.6 + o), P = j[m.pel], C = j[m.chest], H = j[m.head], [L, R] = m.arms, [ll, rl] = m.legs;
   const set = (b: number, x: number, y: number, z: number): void => void j[b].rotation.set(x, y, z, 'YZX');
   /** An arm: raise forward, out to the side, turn inward, elbow, wrist. */
@@ -86,6 +89,7 @@ export function posePerson(j: THREE.Object3D[], m: ManJoints, act: Act, t: numbe
   };
   switch (act) {
     case 'walk':
+    case 'jog':
     case 'carry': {
       const w = t * 7.2 + o, s = Math.sin(w), c = Math.cos(w);
       for (const [l, g, h] of [[ll, s, c], [rl, -s, -c]] as const) {
@@ -95,7 +99,7 @@ export function posePerson(j: THREE.Object3D[], m: ManJoints, act: Act, t: numbe
       P.position.y += Math.abs(c) * 0.05 - 0.03;
       P.rotation.set(s * 0.03, s * 0.1, -0.03);
       C.rotation.set(0, -s * 0.18, -0.03);
-      if (act === 'walk') {
+      if (act !== 'carry') {
         arm(L, -s * 0.5, 0.08, 0, 0.35 + Math.max(0, -s) * 0.25);
         arm(R, s * 0.5, 0.08, 0, 0.35 + Math.max(0, s) * 0.25);
       } else {
@@ -104,6 +108,8 @@ export function posePerson(j: THREE.Object3D[], m: ManJoints, act: Act, t: numbe
       }
       break;
     }
+    case 'plot':
+    case 'steer':
     case 'console': {
       const k = Math.sin(t * 9 + o) * 0.05, q = Math.sin(t * 7.3 + o * 2) * 0.05, reach = Math.max(0, Math.sin(t * 0.7 + o)) ** 6;
       arm(L, 0.72 + k, 0.06, -0.1, 0.92 - k, 0.12 + k);
@@ -113,6 +119,7 @@ export function posePerson(j: THREE.Object3D[], m: ManJoints, act: Act, t: numbe
       nod -= 0.15;
       break;
     }
+    case 'write':
     case 'sit':
       seat();
       arm(L, 0.55, 0.12, -0.1, 0.85);
@@ -138,6 +145,7 @@ export function posePerson(j: THREE.Object3D[], m: ManJoints, act: Act, t: numbe
       turn = 0.3 * (id % 2 ? 1 : -1);
       nod = 0;
       break;
+    case 'punch':
     case 'hammer': {
       const q = (t * 1.25 + o) % 1, up = q < 0.55 ? Math.sin((q / 0.55) * Math.PI * 0.5) : Math.max(0, 1 - ((q - 0.55) / 0.14)) ** 2;
       arm(R, 0.55 + up * 1.35, 0.1, -0.15, 0.75 + up * 0.7, 0.2 - up * 0.5);
@@ -167,6 +175,7 @@ export function posePerson(j: THREE.Object3D[], m: ManJoints, act: Act, t: numbe
       arm(R, 1.1, 0.12, -0.15, 0.45, 0.1);
       C.rotation.set(0, Math.sin(t * 0.8 + o) * 0.12, -0.08);
       break;
+    case 'tend':
     case 'cook': {
       const a = t * 3 + o;
       arm(R, 0.8 + Math.sin(a) * 0.08, 0.1, -0.25 + Math.cos(a) * 0.12, 0.75, 0);
@@ -222,6 +231,7 @@ export function posePerson(j: THREE.Object3D[], m: ManJoints, act: Act, t: numbe
       nod -= 0.32;
       break;
     }
+    case 'curl':
     case 'lift': {
       const q = (Math.sin(t * 1.1 + o) + 1) / 2;
       P.position.y -= (1 - q) * 0.45;
